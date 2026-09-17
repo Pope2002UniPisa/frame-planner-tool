@@ -1,5 +1,6 @@
-import { useEffect, useState, ReactNode } from 'react';
+import { useState, ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
+import { useTheme } from '@/hooks/useTheme';
 import { useAuth } from '@/lib/auth';
 import { useAdminCheck } from '@/hooks/useAdminCheck';
 import { useAccountingAccess } from '@/hooks/useAccountingAccess';
@@ -25,18 +26,9 @@ export default function AppLayout({ children }: AppLayoutProps) {
   // Usa la stessa cache React Query del Dashboard → nessun fetch duplicato
   const { data: profile } = useProfile(user?.id);
 
-  // Dark mode è il tema permanente del brand — sempre attivo
-  const [isDark] = useState(true);
+  // Tema condiviso (hook useTheme): default CHIARO, scuro = notturna, persistito.
+  const { isDark, toggle: handleToggleDarkMode } = useTheme();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  useEffect(() => {
-    // Forza dark class sempre — brand Measure Master
-    document.documentElement.classList.add('dark');
-    document.documentElement.classList.remove('light');
-  }, []);
-
-  // No-op: mantiene compatibilità col componente AppSidebar che passa la prop
-  const handleToggleDarkMode = () => {};
 
   const handleSignOut = async () => {
     await signOut();

@@ -546,7 +546,7 @@ export default function AdminDashboard() {
                         <Pie data={statusChartData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={70} label={({ name, value }) => `${name}: ${value}`}>
                           {statusChartData.map((entry, i) => <Cell key={i} fill={entry.color} />)}
                         </Pie>
-                        <Tooltip contentStyle={{ background: 'hsl(30 9% 13%)', border: '1px solid hsl(30 9% 18%)', color: 'hsl(35 25% 85%)' }} />
+                        <Tooltip contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', color: 'hsl(var(--popover-foreground))' }} />
                       </PieChart>
                     </ResponsiveContainer>
                     <p className="text-xs text-muted-foreground mt-1">Totale misurazioni: <span className="font-bold text-foreground">{stats.drafts + stats.quoted + stats.ordered + stats.completed}</span></p>
@@ -559,7 +559,7 @@ export default function AdminDashboard() {
                       <LineChart data={monthlyData}>
                         <XAxis dataKey="month" tick={{ fontSize: 10 }} />
                         <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
-                        <Tooltip contentStyle={{ background: 'hsl(30 9% 13%)', border: '1px solid hsl(30 9% 18%)', color: 'hsl(35 25% 85%)' }} /><Legend />
+                        <Tooltip contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', color: 'hsl(var(--popover-foreground))' }} /><Legend />
                         {productTypes.map(pt => (
                           <Line key={pt} type="monotone" dataKey={pt} stroke={LINE_COLORS[pt] || '#8884d8'} strokeWidth={2} dot={{ r: 3 }} />
                         ))}

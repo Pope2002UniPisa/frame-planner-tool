@@ -34,6 +34,7 @@ import { createNotification } from '@/lib/notifications';
 import { generateOrderInvoices } from '@/lib/generateOrderInvoices';
 import { recordStatusChange } from '@/lib/statusHistory';
 import { AppSidebar } from '@/components/AppSidebar';
+import { useTheme } from '@/hooks/useTheme';
 import { AppointmentMap } from '@/components/AppointmentMap';
 // Recharts è pesante (~360 KB): caricato in lazy solo quando il grafico è visibile.
 const WeeklyActivityChart = lazy(() => import('@/components/WeeklyActivityChart'));
@@ -99,7 +100,7 @@ export default function Dashboard() {
   };
   const [appointmentForm, setAppointmentForm] = useState({ type: 'consegna', title: '', time: '', location: '', description: '' });
   // Dark mode è il tema permanente del brand — sempre attivo
-  const [isDark] = useState(true);
+  const { isDark, toggle: toggleDarkMode } = useTheme();
   const [todayMapOpen, setTodayMapOpen] = useState(false);
   const [mapMounted, setMapMounted] = useState(false);
   const [policyModal, setPolicyModal] = useState<'privacy' | 'cookie' | null>(null);
@@ -122,11 +123,8 @@ export default function Dashboard() {
   }, []);
 
 
-  useEffect(() => {
-    // Forza dark class sempre — brand Measure Master
-    document.documentElement.classList.add('dark');
-    document.documentElement.classList.remove('light');
-  }, []);
+  // Il tema è gestito globalmente da AppLayout (default chiaro + toggle notturno);
+  // la Dashboard non forza più il dark.
 
   // Monta la mappa solo dopo che l'animazione del dialog è completata (evita container 0px su iOS)
   useEffect(() => {
@@ -139,7 +137,7 @@ export default function Dashboard() {
   }, [todayMapOpen]);
 
   // No-op — dark mode è il tema permanente del brand
-  const toggleDarkMode = () => {};
+  // toggleDarkMode è fornito dall'hook useTheme (vedi sopra).
 
   const stats = useMemo(() => ({
     total: measurements.length,
@@ -510,7 +508,7 @@ export default function Dashboard() {
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Topbar */}
         <header className="shrink-0 px-4 sm:px-6 py-4 flex items-center justify-between gap-3 bg-background"
-                style={{ borderBottom: '1px solid hsl(30 9% 13%)' }}>
+                style={{ borderBottom: '1px solid hsl(var(--border))' }}>
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setSidebarOpen(true)}
@@ -522,10 +520,10 @@ export default function Dashboard() {
             <div className="min-w-0">
               <p className="leading-tight truncate" style={{
                 fontFamily: 'var(--font-display)',
-                fontSize: 22,
+                fontSize: 24,
                 fontWeight: 400,
                 color: 'hsl(var(--foreground))',
-                letterSpacing: '-0.01em',
+                letterSpacing: '-0.015em',
               }}>
                 {(() => {
                   const now = new Date();
@@ -537,19 +535,19 @@ export default function Dashboard() {
                   return name ? `${greeting}, ${name}` : greeting;
                 })()}
               </p>
-              <p className="text-[11px] capitalize mt-0.5" style={{
+              <p className="text-xs capitalize mt-0.5 font-medium" style={{
                 color: 'hsl(var(--muted-foreground))',
-                letterSpacing: '0.06em',
+                letterSpacing: '0.04em',
               }}>{todayLabel}</p>
             </div>
           </div>
           <div className="flex items-center gap-3 shrink-0">
             <span style={{
-              fontFamily: 'var(--font-display)',
-              fontSize: 17,
-              fontWeight: 400,
-              letterSpacing: '0.04em',
-              color: 'hsl(35 25% 65%)',
+              fontFamily: 'var(--font-mono)',
+              fontSize: 15,
+              fontWeight: 500,
+              letterSpacing: '0.02em',
+              color: 'hsl(var(--muted-foreground))',
             }} className="hidden sm:block tabular-nums">{clock}</span>
             <NotificationBell />
           </div>
@@ -616,23 +614,22 @@ export default function Dashboard() {
                 </Card>
 
                 {/* CTA — luxury editorial */}
-                <div className="rounded-2xl overflow-hidden shadow-surface"
-                     style={{ background: 'linear-gradient(135deg, hsl(30 10% 13%), hsl(30 8% 9%))' }}>
+                <div className="rounded-2xl overflow-hidden cta-hero border border-border">
                   {/* Gold top line */}
                   <div style={{ height: 1, background: 'linear-gradient(90deg, hsl(28 55% 54% / 0.6), transparent)' }} />
                   <div className="flex flex-col sm:flex-row items-center gap-5 px-7 py-7">
                     <div className="flex-1">
                       <p style={{
                         fontSize: 10, fontWeight: 600, letterSpacing: '0.14em',
-                        textTransform: 'uppercase', color: 'hsl(28 55% 64%)',
+                        textTransform: 'uppercase', color: 'hsl(28 52% 44%)',
                         marginBottom: 8,
                       }}>Nuova scheda</p>
                       <h2 style={{
                         fontFamily: 'var(--font-display)',
                         fontSize: 26, fontWeight: 400, letterSpacing: '-0.01em',
-                        color: 'hsl(35 25% 91%)', lineHeight: 1.2,
+                        color: 'hsl(var(--foreground))', lineHeight: 1.2,
                       }}>Inserisci una nuova misurazione</h2>
-                      <p style={{ fontSize: 14, color: 'hsl(25 10% 55%)', marginTop: 6 }}>
+                      <p style={{ fontSize: 14, color: 'hsl(var(--muted-foreground))', marginTop: 6 }}>
                         Compila il form guidato per inviare le misure.
                       </p>
                     </div>
@@ -660,10 +657,10 @@ export default function Dashboard() {
                     <div className="grid grid-cols-2 gap-3">
                       {newsItems.slice(0, 6).map(n => (
                         <div key={n.id} onClick={() => setSelectedNews(n)}
-                          className="rounded-xl cursor-pointer transition-all duration-150"
-                          style={{ background: 'hsl(30 8% 13%)', padding: 12 }}
-                          onMouseEnter={e => (e.currentTarget.style.background = 'hsl(30 8% 15%)')}
-                          onMouseLeave={e => (e.currentTarget.style.background = 'hsl(30 8% 13%)')}>
+                          className="rounded-xl cursor-pointer transition-all duration-150 border border-border"
+                          style={{ background: 'hsl(var(--card))', padding: 12 }}
+                          onMouseEnter={e => (e.currentTarget.style.background = 'hsl(var(--muted))')}
+                          onMouseLeave={e => (e.currentTarget.style.background = 'hsl(var(--card))')}>
                           {n.image_url && (
                             <img src={n.image_url} alt={n.title} className="w-full h-24 object-cover rounded-lg mb-2.5"
                               style={{ objectPosition: n.image_position || '50% 50%' }} />
@@ -671,15 +668,15 @@ export default function Dashboard() {
                           <div className="flex items-center gap-1.5 mb-2">
                             <span style={{
                               fontSize: 9, fontWeight: 600, letterSpacing: '0.1em',
-                              textTransform: 'uppercase', color: 'hsl(28 55% 64%)',
+                              textTransform: 'uppercase', color: 'hsl(28 52% 44%)',
                               background: 'hsl(28 55% 54% / 0.12)',
                               padding: '2px 6px', borderRadius: 4,
                             }}>{n.tag}</span>
-                            {n.link && <ExternalLink className="h-2.5 w-2.5" style={{ color: 'hsl(25 10% 42%)' }} />}
-                            {n.social_link && <Instagram className="h-2.5 w-2.5" style={{ color: 'hsl(25 10% 42%)' }} />}
+                            {n.link && <ExternalLink className="h-2.5 w-2.5" style={{ color: 'hsl(var(--muted-foreground))' }} />}
+                            {n.social_link && <Instagram className="h-2.5 w-2.5" style={{ color: 'hsl(var(--muted-foreground))' }} />}
                           </div>
-                          <p className="text-xs font-semibold leading-tight line-clamp-2" style={{ color: 'hsl(35 25% 85%)' }}>{n.title}</p>
-                          <p style={{ fontSize: 10, color: 'hsl(25 10% 42%)', marginTop: 4 }}>{new Date(n.created_at).toLocaleDateString('it-IT')}</p>
+                          <p className="text-xs font-semibold leading-tight line-clamp-2" style={{ color: 'hsl(var(--foreground))' }}>{n.title}</p>
+                          <p style={{ fontSize: 10, color: 'hsl(var(--muted-foreground))', marginTop: 4 }}>{new Date(n.created_at).toLocaleDateString('it-IT')}</p>
                         </div>
                       ))}
                       {newsItems.length === 0 && (
@@ -1120,35 +1117,35 @@ export default function Dashboard() {
             )}
 
             {/* Footer */}
-            <div id="app-footer" className="mt-2 -mx-6 -mb-6 bg-foreground text-background">
+            <div id="app-footer" className="mt-2 -mx-6 -mb-6 bg-muted text-foreground border-t border-border">
               <div className="px-6 py-5 flex flex-wrap items-center justify-between gap-4">
                 {/* Brand */}
                 <div>
                   <p className="text-sm font-bold tracking-wide">FAREWELL SRL</p>
-                  <p className="text-[11px] opacity-40 mt-0.5">P.IVA 02484510504 · Casciana Terme Lari (PI)</p>
-                  <p className="text-[11px] opacity-40">farewellsrl@pec.cgn.it</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">P.IVA 02484510504 · Casciana Terme Lari (PI)</p>
+                  <p className="text-[11px] text-muted-foreground">farewellsrl@pec.cgn.it</p>
                 </div>
                 {/* Social */}
                 <div className="flex items-center gap-2">
                   <a href="https://www.facebook.com/pratellirappresentanze?locale=it_IT" target="_blank" rel="noopener noreferrer"
-                    className="h-9 w-9 rounded-lg bg-white/10 hover:bg-[#1877F2] flex items-center justify-center transition-colors" title="Facebook">
+                    className="h-9 w-9 rounded-lg bg-foreground/8 text-muted-foreground hover:bg-[#1877F2] hover:text-white flex items-center justify-center transition-colors" title="Facebook">
                     <Facebook className="h-4 w-4" />
                   </a>
                   <a href="https://www.instagram.com/pratellirappresentanze/?hl=it" target="_blank" rel="noopener noreferrer"
-                    className="h-9 w-9 rounded-lg bg-white/10 hover:bg-[#E1306C] flex items-center justify-center transition-colors" title="Instagram">
+                    className="h-9 w-9 rounded-lg bg-foreground/8 text-muted-foreground hover:bg-[#E1306C] hover:text-white flex items-center justify-center transition-colors" title="Instagram">
                     <Instagram className="h-4 w-4" />
                   </a>
                   <a href="https://www.linkedin.com/company/pratellirappresentanze/posts/?feedView=all" target="_blank" rel="noopener noreferrer"
-                    className="h-9 w-9 rounded-lg bg-white/10 hover:bg-[#0A66C2] flex items-center justify-center transition-colors" title="LinkedIn">
+                    className="h-9 w-9 rounded-lg bg-foreground/8 text-muted-foreground hover:bg-[#0A66C2] hover:text-white flex items-center justify-center transition-colors" title="LinkedIn">
                     <Linkedin className="h-4 w-4" />
                   </a>
                 </div>
               </div>
-              <div className="border-t border-white/10 px-6 py-3 flex items-center justify-between flex-wrap gap-2">
-                <p className="text-[11px] opacity-35">© {new Date().getFullYear()} FAREWELL SRL — Tutti i diritti riservati</p>
-                <div className="flex gap-4 text-[11px] opacity-40">
-                  <button onClick={() => setPolicyModal('privacy')} className="hover:opacity-100 transition-opacity">Privacy Policy</button>
-                  <button onClick={() => setPolicyModal('cookie')} className="hover:opacity-100 transition-opacity">Cookie Policy</button>
+              <div className="border-t border-border px-6 py-3 flex items-center justify-between flex-wrap gap-2">
+                <p className="text-[11px] text-muted-foreground">© {new Date().getFullYear()} FAREWELL SRL — Tutti i diritti riservati</p>
+                <div className="flex gap-4 text-[11px] text-muted-foreground">
+                  <button onClick={() => setPolicyModal('privacy')} className="hover:text-foreground transition-colors">Privacy Policy</button>
+                  <button onClick={() => setPolicyModal('cookie')} className="hover:text-foreground transition-colors">Cookie Policy</button>
                 </div>
               </div>
             </div>
@@ -1538,7 +1535,7 @@ function KpiCard({ icon: Icon, label, value }: { icon: LucideIcon; label: string
           }}>{label}</p>
           <div className="h-6 w-6 rounded-md flex items-center justify-center"
                style={{ background: 'hsl(28 55% 54% / 0.12)' }}>
-            <Icon className="h-3 w-3" style={{ color: 'hsl(28 55% 64%)' }} />
+            <Icon className="h-3 w-3" style={{ color: 'hsl(var(--accent))' }} />
           </div>
         </div>
         <p style={{

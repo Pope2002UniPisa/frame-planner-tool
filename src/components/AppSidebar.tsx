@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Plus, Users, Truck, CreditCard, LogOut, Shield, Settings, Target, Map, Clock, Calculator } from 'lucide-react';
+import { LayoutDashboard, Plus, Users, Truck, CreditCard, LogOut, Shield, Settings, Target, Map, Clock, Calculator, Sun, Moon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import pratelliLogo from '@/assets/pratelli-logo.png';
 import type { Profile } from '@/hooks/useDashboardQueries';
@@ -29,7 +29,7 @@ const NAV = [
 ];
 
  
-export function AppSidebar({ profile, userEmail, isAdmin, accountingEnabled = false, darkMode: _darkMode, onToggleDarkMode: _onToggleDarkMode, onSignOut, onNavigate, isOpen = false, onClose = () => {} }: Props) {
+export function AppSidebar({ profile, userEmail, isAdmin, accountingEnabled = false, darkMode, onToggleDarkMode, onSignOut, onNavigate, isOpen = false, onClose = () => {} }: Props) {
   const location = useLocation();
   const initials = (profile?.full_name || userEmail || '?')[0].toUpperCase();
   // La contabilità appare solo per i dealer con l'abbonamento che la include (o admin).
@@ -51,7 +51,7 @@ export function AppSidebar({ profile, userEmail, isAdmin, accountingEnabled = fa
       style={{ background: 'hsl(var(--sidebar-background))' }}
     >
       {/* Logo — pillola avorio: il PNG ha sfondo bianco opaco, non va invertito */}
-      <div className="px-5 pt-5 pb-4 border-b border-white/5">
+      <div className="px-5 pt-5 pb-4 border-b border-sidebar-border">
         <div style={{
           display: 'inline-block',
           background: '#EDE8E2',
@@ -70,14 +70,14 @@ export function AppSidebar({ profile, userEmail, isAdmin, accountingEnabled = fa
             {initials}
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-white truncate leading-tight">
+            <p className="text-sm font-semibold text-sidebar-foreground truncate leading-tight">
               {profile?.full_name || userEmail}
             </p>
             {profile?.company_name && (
-              <p className="text-xs text-white/50 truncate mt-0.5">{profile.company_name}</p>
+              <p className="text-xs text-sidebar-foreground/55 truncate mt-0.5">{profile.company_name}</p>
             )}
             {profile?.full_name && (
-              <p className="text-[10px] text-white/35 truncate mt-0.5">{userEmail}</p>
+              <p className="text-[10px] text-sidebar-foreground/40 truncate mt-0.5">{userEmail}</p>
             )}
           </div>
         </div>
@@ -97,8 +97,8 @@ export function AppSidebar({ profile, userEmail, isAdmin, accountingEnabled = fa
                 'flex items-center gap-3 py-3 rounded-lg text-sm font-medium',
                 'transition-all duration-150 active:scale-95',
                 active
-                  ? 'border-l-2 border-accent bg-white/5 text-white pl-[calc(0.75rem-2px)] pr-3'
-                  : 'text-white/70 hover:bg-white/5 hover:text-white active:bg-white/10 px-3'
+                  ? 'border-l-2 border-sidebar-primary bg-sidebar-accent text-sidebar-accent-foreground pl-[calc(0.75rem-2px)] pr-3'
+                  : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent px-3'
               )}
             >
               <Icon className="h-4 w-4 shrink-0" />
@@ -109,13 +109,13 @@ export function AppSidebar({ profile, userEmail, isAdmin, accountingEnabled = fa
       </nav>
 
       {/* Bottom actions */}
-      <div className="p-4 border-t border-white/5">
+      <div className="p-4 border-t border-sidebar-border">
         <div className="flex gap-1">
           {isAdmin && (
             <button
               onClick={() => { onNavigate('/admin'); onClose(); }}
               title="Admin"
-              className="flex-1 flex items-center justify-center rounded-lg py-2.5 text-white/50 hover:bg-white/8 hover:text-white active:scale-95 active:bg-white/15 transition-all duration-150"
+              className="flex-1 flex items-center justify-center rounded-lg py-2.5 text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:scale-95 active:bg-sidebar-accent transition-all duration-150"
             >
               <Shield className="h-4 w-4" />
             </button>
@@ -123,14 +123,21 @@ export function AppSidebar({ profile, userEmail, isAdmin, accountingEnabled = fa
           <button
             onClick={() => { onNavigate('/profilo'); onClose(); }}
             title="Profilo"
-            className="flex-1 flex items-center justify-center rounded-lg py-2.5 text-white/50 hover:bg-white/8 hover:text-white active:scale-95 active:bg-white/15 transition-all duration-150"
+            className="flex-1 flex items-center justify-center rounded-lg py-2.5 text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:scale-95 active:bg-sidebar-accent transition-all duration-150"
           >
             <Settings className="h-4 w-4" />
           </button>
           <button
+            onClick={onToggleDarkMode}
+            title={darkMode ? 'Tema chiaro' : 'Tema notturno'}
+            className="flex-1 flex items-center justify-center rounded-lg py-2.5 text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:scale-95 active:bg-sidebar-accent transition-all duration-150"
+          >
+            {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+          <button
             onClick={onSignOut}
             title="Esci"
-            className="flex-1 flex items-center justify-center rounded-lg py-2.5 text-white/50 hover:bg-white/8 hover:text-white active:scale-95 active:bg-white/15 transition-all duration-150"
+            className="flex-1 flex items-center justify-center rounded-lg py-2.5 text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:scale-95 active:bg-sidebar-accent transition-all duration-150"
           >
             <LogOut className="h-4 w-4" />
           </button>

@@ -26,14 +26,14 @@ export default function WeeklyActivityChart({ data }: { data: WeekStat[] }) {
             </linearGradient>
           ))}
         </defs>
-        <XAxis dataKey="name" tick={{ fontSize: 9, fill: 'hsl(25 10% 42%)' }} tickLine={false} axisLine={false} />
-        <YAxis tick={{ fontSize: 9, fill: 'hsl(25 10% 42%)' }} tickLine={false} axisLine={false} allowDecimals={false} />
+        <XAxis dataKey="name" tick={{ fontSize: 9, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} />
+        <YAxis tick={{ fontSize: 9, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} allowDecimals={false} />
         <Tooltip contentStyle={{
           fontSize: 11, borderRadius: 10,
-          background: 'hsl(30 9% 13%)',
-          border: '1px solid hsl(30 9% 18%)',
-          color: 'hsl(35 25% 85%)',
-          boxShadow: '0 8px 24px -4px hsl(30 15% 3% / 0.6)',
+          background: 'hsl(var(--popover))',
+          border: '1px solid hsl(var(--border))',
+          color: 'hsl(var(--popover-foreground))',
+          boxShadow: '0 8px 24px -4px hsl(30 15% 3% / 0.18)',
         }} />
         <Area type="monotone" dataKey="Bozza" stroke="#a09080" fill="url(#gradBozza)" strokeWidth={1.5} />
         <Area type="monotone" dataKey="Preventivo" stroke="#C8874A" fill="url(#gradPrev)" strokeWidth={1.5} />
