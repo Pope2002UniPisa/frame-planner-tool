@@ -17,6 +17,9 @@ import { ArrowLeft, Plus, Trash2, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { LoadingSpinner } from '@/components/LoadingSpinner';
 import { formatEuro } from '@/lib/format';
+import { uploadCantiereFile, signCantiereFile, removeCantiereFile } from '@/lib/cantiereStorage';
+import { geocodeAddress, buildAddress } from '@/lib/geocode';
+import { fetchMeteo, weatherLabel, type Meteo } from '@/lib/meteo';
 
 type Cantiere = Database['public']['Tables']['cantieri']['Row'];
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -62,7 +65,7 @@ export default function CantiereDetail() {
       title: c.title, client_name: c.client_name, address: c.address, comune: c.comune, provincia: c.provincia,
       catasto_foglio: c.catasto_foglio, catasto_particella: c.catasto_particella, catasto_subalterno: c.catasto_subalterno,
       catasto_link: c.catasto_link, status: c.status, data_inizio: c.data_inizio, data_fine_prevista: c.data_fine_prevista,
-      ricavo_previsto: c.ricavo_previsto, note: c.note,
+      ricavo_previsto: c.ricavo_previsto, note: c.note, lat: c.lat, lon: c.lon,
     }).eq('id', c.id);
     setSaving(false);
     if (error) { toast.error(error.message); return; }
@@ -101,6 +104,7 @@ export default function CantiereDetail() {
 
           {/* Anagrafica & Catasto */}
           <TabsContent value="anagrafica" className="mt-4">
+            <MeteoWidget c={c} onLatLon={(lat, lon) => patch({ lat, lon })} />
             <Card><CardContent className="p-5 space-y-4">
               <div className="grid sm:grid-cols-2 gap-3">
                 <Field label="Titolo"><Input value={c.title ?? ''} onChange={e => patch({ title: e.target.value })} /></Field>
@@ -175,7 +179,8 @@ export default function CantiereDetail() {
               fields={[
                 { key: 'nome', label: 'Nome', required: true },
                 { key: 'tipo', label: 'Tipo', type: 'select', options: DOC_TIPI, default: 'altro' },
-                { key: 'link', label: 'Link', placeholder: 'https://…' },
+                { key: 'link', label: 'Link esterno', placeholder: 'https://…' },
+                { key: 'file_path', label: 'File (upload)', type: 'file' },
                 { key: 'scadenza', label: 'Scadenza', type: 'date' },
                 { key: 'note', label: 'Note', type: 'textarea' },
               ]}
@@ -188,6 +193,7 @@ export default function CantiereDetail() {
                 { key: 'compagnia', label: 'Compagnia' }, { key: 'numero_polizza', label: 'N° polizza' },
                 { key: 'tipo', label: 'Tipo' }, { key: 'massimale', label: 'Massimale (€)', type: 'number' },
                 { key: 'data_scadenza', label: 'Scadenza', type: 'date' },
+                { key: 'file_path', label: 'File polizza (upload)', type: 'file' },
                 { key: 'note', label: 'Note', type: 'textarea' },
               ]}
               primary="compagnia" secondary={r => [r.numero_polizza, r.data_scadenza && `scad. ${r.data_scadenza}`].filter(Boolean).join(' · ')} />
@@ -205,23 +211,19 @@ export default function CantiereDetail() {
           </TabsContent>
 
           <TabsContent value="rilievi" className="mt-4">
-            <p className="text-xs text-muted-foreground mb-3">Rilievi di misura precisa (RoomPlan/LiDAR/laser/fotogrammetria). Il rilievo vero avverrà dall'app mobile; qui si registrano strumento e file/planimetria.</p>
+            <p className="text-xs text-muted-foreground mb-3">Rilievi con <strong>scanner professionali</strong> (es. Leica BLK). Carica qui il file scan / nuvola di punti; la visualizzazione/quotatura via viewer CAD (APS) arriverà con l'account Autodesk.</p>
             <ChildSection cantiereId={c.id} table="cantiere_rilievi" title="rilievo"
               fields={[
                 { key: 'tipo', label: 'Tipo', type: 'select', options: RILIEVO_TIPI, default: 'manuale' },
-                { key: 'strumento', label: 'Strumento', placeholder: 'es. iPhone 15 Pro / RoomPlan' },
-                { key: 'planimetria_path', label: 'Link planimetria/scan', placeholder: 'https://…' },
+                { key: 'strumento', label: 'Strumento', placeholder: 'es. Leica BLK360, scanner laser' },
+                { key: 'file_path', label: 'File scan/nuvola punti (upload)', type: 'file' },
+                { key: 'planimetria_path', label: 'Link esterno (opz)', placeholder: 'https://…' },
                 { key: 'note', label: 'Note', type: 'textarea' },
               ]}
               primary="tipo" secondary={r => r.strumento} />
           </TabsContent>
 
-          <TabsContent value="foto" className="mt-4">
-            <Card><CardContent className="p-6 text-sm text-muted-foreground space-y-2">
-              <p className="text-foreground font-medium">Foto avanzamento per l'account del cliente</p>
-              <p>Le foto di avanzamento saranno caricate qui e mostrate nell'account del cliente. Richiede il portale cliente (login per <code>end_clients</code>) e il caricamento su storage — prossimo pezzo da costruire.</p>
-            </CardContent></Card>
-          </TabsContent>
+          <TabsContent value="foto" className="mt-4"><FotoSection cantiereId={c.id} clientId={c.client_id} /></TabsContent>
         </Tabs>
       </div>
     </AppLayout>
@@ -230,6 +232,65 @@ export default function CantiereDetail() {
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <div className="space-y-1.5"><Label className="label-luxury">{label}</Label>{children}</div>;
+}
+
+// ─── Meteo del cantiere (geocode indirizzo → Open-Meteo) ─────────────────────
+function MeteoWidget({ c, onLatLon }: { c: Cantiere; onLatLon: (lat: number, lon: number) => void }) {
+  const [meteo, setMeteo] = useState<Meteo | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const run = useCallback(async () => {
+    setLoading(true); setMsg(null);
+    let lat = c.lat; let lon = c.lon;
+    if (lat == null || lon == null) {
+      const addr = buildAddress({ address: c.address, city: c.comune });
+      if (!addr) { setMsg('Aggiungi indirizzo o comune (e salva) per vedere il meteo.'); setLoading(false); return; }
+      const g = await geocodeAddress(c.address || c.comune || '', c.comune);
+      if (!g) { setMsg('Posizione non trovata dall\'indirizzo.'); setLoading(false); return; }
+      lat = g[0]; lon = g[1];
+      await supabase.from('cantieri').update({ lat, lon }).eq('id', c.id);
+      onLatLon(lat, lon);
+    }
+    const m = await fetchMeteo(lat!, lon!);
+    setMeteo(m);
+    if (!m) setMsg('Meteo non disponibile.');
+    setLoading(false);
+  }, [c.id, c.lat, c.lon, c.address, c.comune, onLatLon]);
+
+  useEffect(() => { run(); }, [run]);
+
+  return (
+    <Card className="mb-4"><CardContent className="p-4">
+      {loading ? (
+        <p className="text-xs text-muted-foreground">Meteo…</p>
+      ) : meteo ? (
+        <div className="flex items-center gap-4 flex-wrap">
+          <div className="flex items-center gap-2.5">
+            <span className="text-3xl leading-none">{weatherLabel(meteo.now.code).emoji}</span>
+            <div>
+              <p className="text-xl font-semibold leading-none tabular-nums">{Math.round(meteo.now.temp)}°</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{weatherLabel(meteo.now.code).label} · vento {Math.round(meteo.now.wind)} km/h</p>
+            </div>
+          </div>
+          <div className="flex gap-4 ml-auto">
+            {meteo.days.map(d => (
+              <div key={d.date} className="text-center">
+                <p className="text-[10px] text-muted-foreground uppercase">{new Date(d.date).toLocaleDateString('it-IT', { weekday: 'short' })}</p>
+                <p className="text-base leading-none my-0.5">{weatherLabel(d.code).emoji}</p>
+                <p className="text-[11px] tabular-nums"><span className="font-medium">{Math.round(d.tmax)}°</span> <span className="text-muted-foreground">{Math.round(d.tmin)}°</span></p>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">{msg ?? 'Meteo non disponibile.'}</p>
+          <Button variant="outline" size="sm" onClick={run}>Riprova</Button>
+        </div>
+      )}
+    </CardContent></Card>
+  );
 }
 
 // ─── Costi & Margine ─────────────────────────────────────────────────────────
@@ -320,7 +381,7 @@ function VerificheSection({ cantiereId }: { cantiereId: string }) {
 }
 
 // ─── Sezione figlia generica (list + add + delete) ───────────────────────────
-type FieldDef = { key: string; label: string; type?: 'text' | 'number' | 'date' | 'select' | 'textarea'; options?: { value: string; label: string }[]; required?: boolean; placeholder?: string; default?: string | number };
+type FieldDef = { key: string; label: string; type?: 'text' | 'number' | 'date' | 'select' | 'textarea' | 'file'; options?: { value: string; label: string }[]; required?: boolean; placeholder?: string; default?: string | number };
 function ChildSection({ cantiereId, table, title, fields, primary, secondary, orderBy }:
   { cantiereId: string; table: string; title: string; fields: FieldDef[]; primary: string; secondary?: (r: any) => string; orderBy?: string }) {
   const [rows, setRows] = useState<any[]>([]);
@@ -363,6 +424,8 @@ function ChildSection({ cantiereId, table, title, fields, primary, secondary, or
                 </Select>
               ) : f.type === 'textarea' ? (
                 <Textarea rows={2} value={form[f.key] ?? ''} onChange={e => setForm(s => ({ ...s, [f.key]: e.target.value }))} />
+              ) : f.type === 'file' ? (
+                <FileField cantiereId={cantiereId} subfolder={table} value={form[f.key]} onUploaded={path => setForm(s => ({ ...s, [f.key]: path }))} />
               ) : (
                 <Input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} placeholder={f.placeholder}
                   value={form[f.key] ?? ''} onChange={e => setForm(s => ({ ...s, [f.key]: e.target.value }))} />
@@ -380,14 +443,93 @@ function ChildSection({ cantiereId, table, title, fields, primary, secondary, or
           <div className="min-w-0">
             <p className="text-sm font-medium truncate">{r[primary] || '—'}</p>
             {secondary && <p className="text-xs text-muted-foreground mt-0.5 capitalize">{secondary(r)}</p>}
-            {r.link && <a href={r.link} target="_blank" rel="noopener noreferrer" className="text-xs text-accent hover:underline">apri link ↗</a>}
-            {r.planimetria_path && <a href={r.planimetria_path} target="_blank" rel="noopener noreferrer" className="text-xs text-accent hover:underline">apri planimetria ↗</a>}
+            {r.link && <a href={r.link} target="_blank" rel="noopener noreferrer" className="text-xs text-accent hover:underline block">apri link ↗</a>}
+            {r.planimetria_path && (/^https?:\/\//.test(r.planimetria_path)
+              ? <a href={r.planimetria_path} target="_blank" rel="noopener noreferrer" className="text-xs text-accent hover:underline block">apri planimetria ↗</a>
+              : <SignedOpen path={r.planimetria_path} label="apri planimetria" />)}
+            {r.file_path && <SignedOpen path={r.file_path} label="apri file" />}
             {r.note && <p className="text-xs text-muted-foreground mt-0.5">{r.note}</p>}
           </div>
           <button onClick={() => del(r.id)} className="text-muted-foreground hover:text-destructive shrink-0"><Trash2 className="h-4 w-4" /></button>
         </CardContent></Card>
       ))}
       {rows.length === 0 && !adding && <p className="text-xs text-muted-foreground text-center py-6">Nessun elemento.</p>}
+    </div>
+  );
+}
+
+// ─── Upload file su bucket + apertura via signed URL ─────────────────────────
+function FileField({ cantiereId, subfolder, value, onUploaded }: { cantiereId: string; subfolder: string; value: any; onUploaded: (path: string) => void }) {
+  const [up, setUp] = useState(false);
+  return (
+    <div className="flex items-center gap-2">
+      <input type="file" className="text-xs" disabled={up} onChange={async e => {
+        const file = e.target.files?.[0]; if (!file) return;
+        setUp(true);
+        try { const path = await uploadCantiereFile(cantiereId, subfolder, file); onUploaded(path); toast.success('File caricato'); }
+        catch (err: any) { toast.error(err?.message ?? 'Errore upload'); }
+        finally { setUp(false); }
+      }} />
+      {up && <span className="text-xs text-muted-foreground">…</span>}
+      {value && !up && <span className="text-xs text-accent">✓</span>}
+    </div>
+  );
+}
+
+function SignedOpen({ path, label }: { path: string; label: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => { let ok = true; signCantiereFile(path).then(u => { if (ok) setUrl(u); }); return () => { ok = false; }; }, [path]);
+  if (!url) return <span className="text-xs text-muted-foreground block">{label}…</span>;
+  return <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs text-accent hover:underline block">{label} ↗</a>;
+}
+
+// ─── Foto avanzamento (upload + griglia) ─────────────────────────────────────
+function FotoSection({ cantiereId, clientId }: { cantiereId: string; clientId: string | null }) {
+  const [rows, setRows] = useState<any[]>([]);
+  const [up, setUp] = useState(false);
+  const load = useCallback(async () => {
+    const { data } = await sb.from('cantiere_foto').select('*').eq('cantiere_id', cantiereId).order('created_at', { ascending: false });
+    setRows(data ?? []);
+  }, [cantiereId]);
+  useEffect(() => { load(); }, [load]);
+  const onFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setUp(true);
+    for (const file of Array.from(files)) {
+      try {
+        const path = await uploadCantiereFile(cantiereId, 'foto', file);
+        await sb.from('cantiere_foto').insert({ cantiere_id: cantiereId, end_client_id: clientId, image_path: path });
+      } catch (err: any) { toast.error(err?.message ?? 'Errore upload'); }
+    }
+    setUp(false); load();
+  };
+  const del = async (r: any) => { await removeCantiereFile(r.image_path); await sb.from('cantiere_foto').delete().eq('id', r.id); load(); };
+  return (
+    <div className="space-y-4">
+      <Card><CardContent className="p-5">
+        <p className="text-sm font-medium mb-1">Foto avanzamento</p>
+        <p className="text-xs text-muted-foreground mb-3">Caricate da noi; saranno visibili nell'account del cliente una volta attivo il portale cliente.</p>
+        <label className="inline-flex items-center gap-2 rounded-lg border border-dashed border-border px-4 py-2.5 text-sm cursor-pointer hover:bg-muted/40">
+          <Plus className="h-4 w-4" /> {up ? 'Caricamento…' : 'Carica foto'}
+          <input type="file" accept="image/*" multiple className="hidden" disabled={up} onChange={e => onFiles(e.target.files)} />
+        </label>
+      </CardContent></Card>
+      {rows.length > 0 ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+          {rows.map(r => <FotoThumb key={r.id} row={r} onDelete={() => del(r)} />)}
+        </div>
+      ) : <p className="text-xs text-muted-foreground text-center py-6">Nessuna foto.</p>}
+    </div>
+  );
+}
+
+function FotoThumb({ row, onDelete }: { row: any; onDelete: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => { let ok = true; signCantiereFile(row.image_path).then(u => { if (ok) setUrl(u); }); return () => { ok = false; }; }, [row.image_path]);
+  return (
+    <div className="group relative rounded-xl overflow-hidden border border-border bg-muted aspect-square">
+      {url ? <img src={url} alt={row.caption ?? ''} className="w-full h-full object-cover" /> : <div className="w-full h-full animate-pulse" />}
+      <button onClick={onDelete} className="absolute top-1.5 right-1.5 h-7 w-7 rounded-full bg-background/80 text-destructive opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"><Trash2 className="h-3.5 w-3.5" /></button>
     </div>
   );
 }
