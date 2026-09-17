@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Plus, Users, Truck, CreditCard, LogOut, Shield, Settings, Target, Map, Clock, Calculator, Sun, Moon } from 'lucide-react';
+import { LayoutDashboard, Plus, Users, Truck, CreditCard, LogOut, Shield, Settings, Target, Map, Clock, Calculator, Sun, Moon, HardHat } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import pratelliLogo from '@/assets/pratelli-logo.png';
 import type { Profile } from '@/hooks/useDashboardQueries';
@@ -33,9 +33,13 @@ export function AppSidebar({ profile, userEmail, isAdmin, accountingEnabled = fa
   const location = useLocation();
   const initials = (profile?.full_name || userEmail || '?')[0].toUpperCase();
   // La contabilità appare solo per i dealer con l'abbonamento che la include (o admin).
-  const nav = accountingEnabled
+  const baseNav = accountingEnabled
     ? [...NAV, { icon: Calculator, label: 'Contabilità', href: '/contabilita' }]
     : NAV;
+  // Cantieri: sezione interna, solo portale aziendale (admin)
+  const nav = isAdmin
+    ? [...baseNav, { icon: HardHat, label: 'Cantieri', href: '/cantieri' }]
+    : baseNav;
 
   return (
     <aside

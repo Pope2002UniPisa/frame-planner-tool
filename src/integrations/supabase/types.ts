@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.4"
+    PostgrestVersion: "14.5"
   }
   public: {
     Tables: {
@@ -142,6 +142,490 @@ export type Database = {
           status?: string
         }
         Relationships: []
+      }
+      cantiere_assicurazioni: {
+        Row: {
+          cantiere_id: string
+          compagnia: string | null
+          created_at: string
+          data_inizio: string | null
+          data_scadenza: string | null
+          file_path: string | null
+          id: string
+          massimale: number | null
+          note: string | null
+          numero_polizza: string | null
+          tipo: string | null
+        }
+        Insert: {
+          cantiere_id: string
+          compagnia?: string | null
+          created_at?: string
+          data_inizio?: string | null
+          data_scadenza?: string | null
+          file_path?: string | null
+          id?: string
+          massimale?: number | null
+          note?: string | null
+          numero_polizza?: string | null
+          tipo?: string | null
+        }
+        Update: {
+          cantiere_id?: string
+          compagnia?: string | null
+          created_at?: string
+          data_inizio?: string | null
+          data_scadenza?: string | null
+          file_path?: string | null
+          id?: string
+          massimale?: number | null
+          note?: string | null
+          numero_polizza?: string | null
+          tipo?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cantiere_assicurazioni_cantiere_id_fkey"
+            columns: ["cantiere_id"]
+            isOneToOne: false
+            referencedRelation: "cantieri"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cantiere_costi: {
+        Row: {
+          cantiere_id: string
+          categoria: string
+          created_at: string
+          data: string | null
+          id: string
+          importo: number
+          note: string | null
+          voce: string
+        }
+        Insert: {
+          cantiere_id: string
+          categoria?: string
+          created_at?: string
+          data?: string | null
+          id?: string
+          importo?: number
+          note?: string | null
+          voce: string
+        }
+        Update: {
+          cantiere_id?: string
+          categoria?: string
+          created_at?: string
+          data?: string | null
+          id?: string
+          importo?: number
+          note?: string | null
+          voce?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cantiere_costi_cantiere_id_fkey"
+            columns: ["cantiere_id"]
+            isOneToOne: false
+            referencedRelation: "cantieri"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cantiere_documenti: {
+        Row: {
+          cantiere_id: string
+          created_at: string
+          file_path: string | null
+          id: string
+          link: string | null
+          nome: string
+          note: string | null
+          scadenza: string | null
+          tipo: string
+        }
+        Insert: {
+          cantiere_id: string
+          created_at?: string
+          file_path?: string | null
+          id?: string
+          link?: string | null
+          nome: string
+          note?: string | null
+          scadenza?: string | null
+          tipo?: string
+        }
+        Update: {
+          cantiere_id?: string
+          created_at?: string
+          file_path?: string | null
+          id?: string
+          link?: string | null
+          nome?: string
+          note?: string | null
+          scadenza?: string | null
+          tipo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cantiere_documenti_cantiere_id_fkey"
+            columns: ["cantiere_id"]
+            isOneToOne: false
+            referencedRelation: "cantieri"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cantiere_foto: {
+        Row: {
+          cantiere_id: string
+          caption: string | null
+          created_at: string
+          end_client_id: string | null
+          id: string
+          image_path: string
+          taken_at: string | null
+          visibile_cliente: boolean
+        }
+        Insert: {
+          cantiere_id: string
+          caption?: string | null
+          created_at?: string
+          end_client_id?: string | null
+          id?: string
+          image_path: string
+          taken_at?: string | null
+          visibile_cliente?: boolean
+        }
+        Update: {
+          cantiere_id?: string
+          caption?: string | null
+          created_at?: string
+          end_client_id?: string | null
+          id?: string
+          image_path?: string
+          taken_at?: string | null
+          visibile_cliente?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cantiere_foto_cantiere_id_fkey"
+            columns: ["cantiere_id"]
+            isOneToOne: false
+            referencedRelation: "cantieri"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cantiere_foto_end_client_id_fkey"
+            columns: ["end_client_id"]
+            isOneToOne: false
+            referencedRelation: "end_clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cantiere_lavori: {
+        Row: {
+          cantiere_id: string
+          created_at: string
+          data_fine: string | null
+          data_inizio: string | null
+          descrizione: string | null
+          id: string
+          note: string | null
+          professionista_id: string | null
+          stato: string
+          titolo: string
+        }
+        Insert: {
+          cantiere_id: string
+          created_at?: string
+          data_fine?: string | null
+          data_inizio?: string | null
+          descrizione?: string | null
+          id?: string
+          note?: string | null
+          professionista_id?: string | null
+          stato?: string
+          titolo: string
+        }
+        Update: {
+          cantiere_id?: string
+          created_at?: string
+          data_fine?: string | null
+          data_inizio?: string | null
+          descrizione?: string | null
+          id?: string
+          note?: string | null
+          professionista_id?: string | null
+          stato?: string
+          titolo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cantiere_lavori_cantiere_id_fkey"
+            columns: ["cantiere_id"]
+            isOneToOne: false
+            referencedRelation: "cantieri"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cantiere_lavori_professionista_id_fkey"
+            columns: ["professionista_id"]
+            isOneToOne: false
+            referencedRelation: "cantiere_professionisti"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cantiere_prodotti: {
+        Row: {
+          cantiere_id: string
+          created_at: string
+          descrizione: string
+          id: string
+          note: string | null
+          order_ref: string | null
+          quantita: number
+          stato: string
+          unita: string | null
+        }
+        Insert: {
+          cantiere_id: string
+          created_at?: string
+          descrizione: string
+          id?: string
+          note?: string | null
+          order_ref?: string | null
+          quantita?: number
+          stato?: string
+          unita?: string | null
+        }
+        Update: {
+          cantiere_id?: string
+          created_at?: string
+          descrizione?: string
+          id?: string
+          note?: string | null
+          order_ref?: string | null
+          quantita?: number
+          stato?: string
+          unita?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cantiere_prodotti_cantiere_id_fkey"
+            columns: ["cantiere_id"]
+            isOneToOne: false
+            referencedRelation: "cantieri"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cantiere_professionisti: {
+        Row: {
+          cantiere_id: string
+          created_at: string
+          email: string | null
+          id: string
+          nome: string
+          note: string | null
+          ruolo: string
+          telefono: string | null
+        }
+        Insert: {
+          cantiere_id: string
+          created_at?: string
+          email?: string | null
+          id?: string
+          nome: string
+          note?: string | null
+          ruolo?: string
+          telefono?: string | null
+        }
+        Update: {
+          cantiere_id?: string
+          created_at?: string
+          email?: string | null
+          id?: string
+          nome?: string
+          note?: string | null
+          ruolo?: string
+          telefono?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cantiere_professionisti_cantiere_id_fkey"
+            columns: ["cantiere_id"]
+            isOneToOne: false
+            referencedRelation: "cantieri"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cantiere_rilievi: {
+        Row: {
+          cantiere_id: string
+          created_at: string
+          file_path: string | null
+          id: string
+          misure: Json | null
+          note: string | null
+          planimetria_path: string | null
+          strumento: string | null
+          tipo: string
+        }
+        Insert: {
+          cantiere_id: string
+          created_at?: string
+          file_path?: string | null
+          id?: string
+          misure?: Json | null
+          note?: string | null
+          planimetria_path?: string | null
+          strumento?: string | null
+          tipo?: string
+        }
+        Update: {
+          cantiere_id?: string
+          created_at?: string
+          file_path?: string | null
+          id?: string
+          misure?: Json | null
+          note?: string | null
+          planimetria_path?: string | null
+          strumento?: string | null
+          tipo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cantiere_rilievi_cantiere_id_fkey"
+            columns: ["cantiere_id"]
+            isOneToOne: false
+            referencedRelation: "cantieri"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cantiere_verifiche: {
+        Row: {
+          cantiere_id: string
+          created_at: string
+          esito: string
+          id: string
+          note: string | null
+          obbligatoria: boolean
+          voce: string
+        }
+        Insert: {
+          cantiere_id: string
+          created_at?: string
+          esito?: string
+          id?: string
+          note?: string | null
+          obbligatoria?: boolean
+          voce: string
+        }
+        Update: {
+          cantiere_id?: string
+          created_at?: string
+          esito?: string
+          id?: string
+          note?: string | null
+          obbligatoria?: boolean
+          voce?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cantiere_verifiche_cantiere_id_fkey"
+            columns: ["cantiere_id"]
+            isOneToOne: false
+            referencedRelation: "cantieri"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cantieri: {
+        Row: {
+          address: string | null
+          catasto_foglio: string | null
+          catasto_link: string | null
+          catasto_particella: string | null
+          catasto_subalterno: string | null
+          client_id: string | null
+          client_name: string | null
+          comune: string | null
+          created_at: string
+          created_by: string | null
+          data_fine_prevista: string | null
+          data_inizio: string | null
+          id: string
+          lat: number | null
+          lon: number | null
+          note: string | null
+          provincia: string | null
+          ricavo_previsto: number | null
+          status: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          address?: string | null
+          catasto_foglio?: string | null
+          catasto_link?: string | null
+          catasto_particella?: string | null
+          catasto_subalterno?: string | null
+          client_id?: string | null
+          client_name?: string | null
+          comune?: string | null
+          created_at?: string
+          created_by?: string | null
+          data_fine_prevista?: string | null
+          data_inizio?: string | null
+          id?: string
+          lat?: number | null
+          lon?: number | null
+          note?: string | null
+          provincia?: string | null
+          ricavo_previsto?: number | null
+          status?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          catasto_foglio?: string | null
+          catasto_link?: string | null
+          catasto_particella?: string | null
+          catasto_subalterno?: string | null
+          client_id?: string | null
+          client_name?: string | null
+          comune?: string | null
+          created_at?: string
+          created_by?: string | null
+          data_fine_prevista?: string | null
+          data_inizio?: string | null
+          id?: string
+          lat?: number | null
+          lon?: number | null
+          note?: string | null
+          provincia?: string | null
+          ricavo_previsto?: number | null
+          status?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cantieri_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "end_clients"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       chart_of_accounts: {
         Row: {
@@ -316,6 +800,7 @@ export type Database = {
       }
       dealer_quotes: {
         Row: {
+          cantiere_id: string | null
           client_id: string | null
           created_at: string
           dealer_id: string
@@ -340,6 +825,7 @@ export type Database = {
           vat_amount: number
         }
         Insert: {
+          cantiere_id?: string | null
           client_id?: string | null
           created_at?: string
           dealer_id: string
@@ -364,6 +850,7 @@ export type Database = {
           vat_amount?: number
         }
         Update: {
+          cantiere_id?: string | null
           client_id?: string | null
           created_at?: string
           dealer_id?: string
@@ -388,6 +875,13 @@ export type Database = {
           vat_amount?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "dealer_quotes_cantiere_id_fkey"
+            columns: ["cantiere_id"]
+            isOneToOne: false
+            referencedRelation: "cantieri"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "dealer_quotes_client_id_fkey"
             columns: ["client_id"]
@@ -854,6 +1348,7 @@ export type Database = {
         Row: {
           accessories_config: Json | null
           amount_paid: number | null
+          cantiere_id: string | null
           client_address: string | null
           client_email: string | null
           client_id: string | null
@@ -916,6 +1411,7 @@ export type Database = {
         Insert: {
           accessories_config?: Json | null
           amount_paid?: number | null
+          cantiere_id?: string | null
           client_address?: string | null
           client_email?: string | null
           client_id?: string | null
@@ -978,6 +1474,7 @@ export type Database = {
         Update: {
           accessories_config?: Json | null
           amount_paid?: number | null
+          cantiere_id?: string | null
           client_address?: string | null
           client_email?: string | null
           client_id?: string | null
@@ -1038,6 +1535,13 @@ export type Database = {
           width_mm?: number | null
         }
         Relationships: [
+          {
+            foreignKeyName: "measurements_cantiere_id_fkey"
+            columns: ["cantiere_id"]
+            isOneToOne: false
+            referencedRelation: "cantieri"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "measurements_client_id_fkey"
             columns: ["client_id"]
@@ -1837,12 +2341,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1866,11 +2370,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1891,11 +2395,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1916,11 +2420,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1933,11 +2437,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }

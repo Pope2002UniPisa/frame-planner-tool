@@ -52,6 +52,8 @@ const OrdiniContabilita = lazy(() => import("./pages/contabilita/OrdiniContabili
 const BilancioContabilita = lazy(() => import("./pages/contabilita/BilancioContabilita"));
 const DeliverySummary = lazy(() => import("./pages/DeliverySummary"));
 const PaymentSummaryPage = lazy(() => import("./pages/PaymentSummaryPage"));
+const Cantieri = lazy(() => import("./pages/Cantieri"));
+const CantiereDetail = lazy(() => import("./pages/CantiereDetail"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -107,6 +109,8 @@ const App = () => (
                 <Route path="/contabilita/riconciliazione" element={<RiconciliazioneContabilita />} />
                 <Route path="/contabilita/bilancio" element={<BilancioContabilita />} />
                 <Route path="/profilo" element={<Profile />} />
+                <Route path="/cantieri" element={<Cantieri />} />
+                <Route path="/cantieri/:id" element={<CantiereDetail />} />
                 <Route path="/admin" element={<AdminDashboard />} />
                 <Route path="/admin/prezziario" element={<PriceCatalogAdmin />} />
                 <Route path="*" element={<NotFound />} />
