@@ -1,6 +1,10 @@
 /**
  * fatturaParser.ts — Parser FatturaPA (XML) portato da parser_fattura.py.
  * Namespace-agnostic (naviga per localName). Gira nel browser via DOMParser.
+ *
+ * Un file FatturaPA può contenere un LOTTO: più <FatturaElettronicaBody> sotto
+ * un unico <FatturaElettronicaHeader>. parseFatturaXML restituisce quindi UNA
+ * ParsedInvoice per ciascun body (prima leggeva solo il primo e perdeva gli altri).
  */
 import type { ParsedInvoice } from './accounting';
 
@@ -19,14 +23,22 @@ function txt(root: Element | Document | null, name: string, def = ''): string {
   return e?.textContent?.trim() ?? def;
 }
 
-export function parseFatturaXML(xml: string): ParsedInvoice {
+// Anagrafica del fornitore/cliente: sta nell'header, condivisa da tutti i body del lotto.
+interface Anagrafica {
+  fornitore: string;
+  paese_fornitore: string;
+  piva_fornitore: string;
+  cliente: string;
+}
+
+export function parseFatturaXML(xml: string): ParsedInvoice[] {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length > 0) {
     throw new Error('XML non valido');
   }
   const header = el(doc, 'FatturaElettronicaHeader');
-  const body = el(doc, 'FatturaElettronicaBody');
-  if (!header || !body) throw new Error('Non è una FatturaPA (header/body mancanti)');
+  const bodies = all(doc, 'FatturaElettronicaBody');
+  if (!header || bodies.length === 0) throw new Error('Non è una FatturaPA (header/body mancanti)');
 
   // Cedente/prestatore (fornitore)
   const cedente = el(header, 'CedentePrestatore');
@@ -35,13 +47,17 @@ export function parseFatturaXML(xml: string): ParsedInvoice {
     const nome = txt(cedente, 'Nome'), cognome = txt(cedente, 'Cognome');
     fornitore = `${nome} ${cognome}`.trim();
   }
-  const paese_fornitore = txt(cedente, 'IdPaese', 'IT');
-  const piva_fornitore = txt(cedente, 'IdCodice');
+  const anag: Anagrafica = {
+    fornitore,
+    paese_fornitore: txt(cedente, 'IdPaese', 'IT'),
+    piva_fornitore: txt(cedente, 'IdCodice'),
+    cliente: txt(el(header, 'CessionarioCommittente'), 'Denominazione'),
+  };
 
-  // Cessionario (cliente)
-  const cessionario = el(header, 'CessionarioCommittente');
-  const cliente = txt(cessionario, 'Denominazione');
+  return bodies.map(body => parseBody(body, anag));
+}
 
+function parseBody(body: Element, anag: Anagrafica): ParsedInvoice {
   // Documento
   const datiGen = el(body, 'DatiGeneraliDocumento');
   const tipo_doc = txt(datiGen, 'TipoDocumento', 'TD01');
@@ -68,11 +84,16 @@ export function parseFatturaXML(xml: string): ParsedInvoice {
 
   const descrizione = txt(el(body, 'DettaglioLinee'), 'Descrizione');
 
-  // Intra-UE / reverse charge: paese ≠ IT OR natura che inizia per N3
-  const intra_ue = paese_fornitore !== 'IT' || nature.some(n => n.startsWith('N3'));
+  // Intra-UE / reverse charge intra-UE: paese ≠ IT OR natura che inizia per N3.
+  // Il reverse charge INTERNO (N6.x) resta paese IT: lo gestisce accounting.ts via natura.
+  const intra_ue = anag.paese_fornitore !== 'IT' || nature.some(n => n.startsWith('N3'));
 
   return {
-    fornitore, paese_fornitore, piva_fornitore, cliente, tipo_doc, data, numero,
+    fornitore: anag.fornitore,
+    paese_fornitore: anag.paese_fornitore,
+    piva_fornitore: anag.piva_fornitore,
+    cliente: anag.cliente,
+    tipo_doc, data, numero,
     imponibile, imposta, totale,
     aliquota: aliquote[0] ?? 0,
     natura: nature[0] ?? '',

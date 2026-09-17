@@ -65,9 +65,35 @@ export function chiaveFattura(inv: Pick<ParsedInvoice, 'piva_fornitore' | 'numer
   return `${inv.piva_fornitore}|${inv.numero}|${inv.data}`;
 }
 
-/** Scrittura passiva IT: dare costo + dare 18 (IVA se >0) / avere 40 (totale). */
+/**
+ * Serve il reverse charge? Vero se:
+ *  - intra-UE (fornitore estero UE, natura N3.x) — rilevato dal parser;
+ *  - reverse charge INTERNO: natura N6.x (art. 17 DPR 633 — edilizia/subappalti,
+ *    rottami, ecc.). Qui il fornitore è IT e l'imposta in fattura è 0, ma l'IVA
+ *    va comunque integrata al 22% a debito e a credito (saldo netto zero).
+ */
+export function isReverseCharge(inv: Pick<ParsedInvoice, 'intra_ue' | 'natura'>): boolean {
+  return inv.intra_ue || inv.natura.startsWith('N6');
+}
+
+/**
+ * Scrittura passiva. Tre casi:
+ *  - reverse charge (intra-UE o interno N6.x) → integrazione IVA a saldo zero;
+ *  - nota di credito (TD04) → stessa scrittura del caso base ma a segni invertiti
+ *    (storna costo e IVA a credito, riduce il debito); senza questo, una nota di
+ *    credito gonfierebbe costi e IVA invece di ridurli;
+ *  - fattura ordinaria IT → dare costo + dare 18 (se IVA>0) / avere 40 (totale).
+ */
 export function scritturaFatturaPassiva(inv: ParsedInvoice, contoCosto: string): JournalLine[] {
-  if (inv.intra_ue) return scritturaReverseCharge(inv, contoCosto);
+  const base = isReverseCharge(inv)
+    ? scritturaReverseCharge(inv, contoCosto)
+    : scritturaPassivaOrdinaria(inv, contoCosto);
+  if (inv.tipo_doc === 'TD04') return base.map(l => ({ ...l, dare: l.avere, avere: l.dare }));
+  return base;
+}
+
+/** Caso base fattura passiva IT: dare costo + dare 18 (IVA se >0) / avere 40 (totale). */
+function scritturaPassivaOrdinaria(inv: ParsedInvoice, contoCosto: string): JournalLine[] {
   const lines: JournalLine[] = [
     { account_code: contoCosto, descr: descrizione(contoCosto), dare: r2(inv.imponibile), avere: 0 },
   ];

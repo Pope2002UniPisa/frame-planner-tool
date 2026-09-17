@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   scritturaFatturaPassiva, scritturaReverseCharge, scritturaFatturaAttiva,
-  verificaQuadratura, proponiConto, chiaveFattura, quotaAmmortamento,
+  verificaQuadratura, proponiConto, chiaveFattura, quotaAmmortamento, isReverseCharge,
   type ParsedInvoice, type KeywordRule,
 } from './accounting';
 
@@ -48,6 +48,38 @@ describe('reverse charge intra-UE (Romania)', () => {
   it('passiva instrada automaticamente al reverse charge se intra_ue', () => {
     const lines = scritturaFatturaPassiva(ro, '60');
     expect(lines.filter(l => l.account_code === '45')).toHaveLength(1);
+  });
+});
+
+describe('nota di credito passiva (TD04)', () => {
+  it('storna: costo e IVA a credito in AVERE, debito in DARE, quadra', () => {
+    const nota = scritturaFatturaPassiva({ ...base, tipo_doc: 'TD04' }, '60');
+    expect(nota).toContainEqual({ account_code: '60', descr: expect.any(String), dare: 0, avere: 1000 });
+    expect(nota).toContainEqual({ account_code: '18', descr: 'IVA a credito', dare: 0, avere: 220 });
+    expect(nota).toContainEqual({ account_code: '40', descr: 'Debiti verso fornitori', dare: 1220, avere: 0 });
+    expect(verificaQuadratura(nota).ok).toBe(true);
+  });
+  it('è l\'esatto opposto (dare↔avere) della fattura ordinaria', () => {
+    const fatt = scritturaFatturaPassiva({ ...base, tipo_doc: 'TD01' }, '60');
+    const nota = scritturaFatturaPassiva({ ...base, tipo_doc: 'TD04' }, '60');
+    for (const l of fatt) expect(nota).toContainEqual({ ...l, dare: l.avere, avere: l.dare });
+  });
+});
+
+describe('reverse charge interno edilizia (N6.3)', () => {
+  // Subappalto di posa: fornitore IT, imposta 0 in fattura, natura N6.3.
+  const n6: ParsedInvoice = { ...base, imposta: 0, totale: 1000, aliquota: 0, natura: 'N6.3', intra_ue: false };
+  it('è reverse charge pur con fornitore IT (paese IT, non intra-UE)', () => {
+    expect(isReverseCharge(n6)).toBe(true);
+  });
+  it('integra il 22%: IVA a credito 18 = IVA a debito 45 (saldo zero) e quadra', () => {
+    const lines = scritturaFatturaPassiva(n6, '60');
+    const c18 = lines.find(l => l.account_code === '18')!;
+    const c45 = lines.find(l => l.account_code === '45')!;
+    expect(c18.dare).toBe(220);       // 1000 * 22%
+    expect(c45.avere).toBe(220);
+    expect(c18.dare - c45.avere).toBe(0);
+    expect(verificaQuadratura(lines).ok).toBe(true);
   });
 });
 

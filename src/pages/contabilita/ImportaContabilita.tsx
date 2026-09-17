@@ -13,12 +13,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { parseFatturaXML } from '@/lib/fatturaParser';
-import { scritturaFatturaPassiva, verificaQuadratura, chiaveFattura, proponiConto, type KeywordRule, type ParsedInvoice } from '@/lib/accounting';
+import { scritturaFatturaPassiva, verificaQuadratura, chiaveFattura, proponiConto, isReverseCharge, type KeywordRule, type ParsedInvoice } from '@/lib/accounting';
 import { formatEuro } from '@/lib/format';
 
 interface RawInvoice {
   id: string; chiave: string; fornitore: string; piva_fornitore: string; paese_fornitore: string;
   numero: string; data: string; imponibile: number; imposta: number; totale: number;
+  tipo_doc: string; natura: string;
   intra_ue: boolean; descrizione: string; proposed_account: string | null; status: string;
 }
 interface Account { code: string; description: string; type: string; }
@@ -62,17 +63,19 @@ export default function ImportaContabilita() {
     for (const file of Array.from(files)) {
       try {
         const xml = await file.text();
-        const inv: ParsedInvoice = parseFatturaXML(xml);
-        const chiave = chiaveFattura(inv);
-        const proposal = proponiConto(inv, rules, keywords);
-        rows.push({
-          dealer_id: user.id, chiave, fornitore: inv.fornitore, piva_fornitore: inv.piva_fornitore,
-          paese_fornitore: inv.paese_fornitore, cliente: inv.cliente, tipo_doc: inv.tipo_doc,
-          data: inv.data || null, numero: inv.numero, imponibile: inv.imponibile, imposta: inv.imposta,
-          totale: inv.totale, aliquota: inv.aliquota, natura: inv.natura, intra_ue: inv.intra_ue,
-          descrizione: inv.descrizione, proposed_account: proposal.conto, status: 'da_approvare',
-        });
-        ok++;
+        // Un XML può essere un lotto: parseFatturaXML restituisce una riga per body.
+        for (const inv of parseFatturaXML(xml)) {
+          const chiave = chiaveFattura(inv);
+          const proposal = proponiConto(inv, rules, keywords);
+          rows.push({
+            dealer_id: user.id, chiave, fornitore: inv.fornitore, piva_fornitore: inv.piva_fornitore,
+            paese_fornitore: inv.paese_fornitore, cliente: inv.cliente, tipo_doc: inv.tipo_doc,
+            data: inv.data || null, numero: inv.numero, imponibile: inv.imponibile, imposta: inv.imposta,
+            totale: inv.totale, aliquota: inv.aliquota, natura: inv.natura, intra_ue: inv.intra_ue,
+            descrizione: inv.descrizione, proposed_account: proposal.conto, status: 'da_approvare',
+          });
+          ok++;
+        }
       } catch { err++; }
     }
     if (rows.length) {
@@ -83,7 +86,7 @@ export default function ImportaContabilita() {
       dup = rows.length - (count ?? rows.length);
     }
     setBusy(false);
-    toast.success(`Importate ${ok - err} fatture${dup > 0 ? `, ${dup} duplicate ignorate` : ''}${err > 0 ? `, ${err} errori` : ''}`);
+    toast.success(`Importate ${ok} fatture${dup > 0 ? `, ${dup} duplicate ignorate` : ''}${err > 0 ? `, ${err} errori` : ''}`);
     loadAll();
   };
 
@@ -93,9 +96,9 @@ export default function ImportaContabilita() {
     if (!conto) { toast.error('Seleziona un conto'); return; }
     const parsed: ParsedInvoice = {
       fornitore: inv.fornitore, paese_fornitore: inv.paese_fornitore, piva_fornitore: inv.piva_fornitore,
-      cliente: '', tipo_doc: 'TD01', data: inv.data, numero: inv.numero,
+      cliente: '', tipo_doc: inv.tipo_doc, data: inv.data, numero: inv.numero,
       imponibile: Number(inv.imponibile), imposta: Number(inv.imposta), totale: Number(inv.totale),
-      aliquota: 0, natura: '', intra_ue: inv.intra_ue, descrizione: inv.descrizione,
+      aliquota: 0, natura: inv.natura, intra_ue: inv.intra_ue, descrizione: inv.descrizione,
     };
     const lines = scritturaFatturaPassiva(parsed, conto);
     const q = verificaQuadratura(lines);
@@ -149,7 +152,8 @@ export default function ImportaContabilita() {
                 <div className="min-w-0">
                   <span className="text-sm font-medium text-foreground">{inv.fornitore}</span>
                   <span className="text-xs text-muted-foreground ml-2">n. {inv.numero} · {inv.data}</span>
-                  {inv.intra_ue && <Badge variant="secondary" className="ml-2 text-[10px]">reverse charge</Badge>}
+                  {isReverseCharge(inv) && <Badge variant="secondary" className="ml-2 text-[10px]">reverse charge</Badge>}
+                  {inv.tipo_doc === 'TD04' && <Badge variant="secondary" className="ml-2 text-[10px]">nota di credito</Badge>}
                 </div>
                 <div className="text-sm text-muted-foreground">
                   imp. {formatEuro(inv.imponibile)} · IVA {formatEuro(inv.imposta)}
