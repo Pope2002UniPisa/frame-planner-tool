@@ -11,7 +11,6 @@ import { supabase } from '@/integrations/supabase/client';
 import { getErrorMessage } from '@/lib/errors';
 import { useAuth } from '@/lib/auth';
 import { useQueryClient } from '@tanstack/react-query';
-import { QUERY_KEYS } from '@/hooks/useDashboardQueries';
 import { startTour } from '@/components/TourController';
 import { MicWaveform } from '@/components/MicWaveform';
 import { Button } from '@/components/ui/button';
@@ -22,7 +21,8 @@ import { toast } from 'sonner';
 interface Message {
   role: 'user' | 'assistant';
   content: string;
-  action?: { type: string; data: Record<string, unknown> };
+  action?: { type: string; data: Record<string, unknown>; summary?: string };
+  actionDismissed?: boolean;
   actionDone?: boolean;
   actionLoading?: boolean;
 }
@@ -66,10 +66,13 @@ declare global {
 }
 
 const ACTION_LABELS: Record<string, string> = {
-  create_appointment: '📅 Crea appuntamento',
-  update_status:      '🔄 Aggiorna stato',
-  send_notification:  '🔔 Invia notifica',
-  start_tour:         '📖 Mostrami la guida',
+  crea_appuntamento:          '📅 Conferma appuntamento',
+  aggiorna_stato_misurazione: '🔄 Conferma cambio stato',
+  crea_lead:                  '🎯 Conferma nuovo lead',
+  aggiorna_lead:              '🎯 Conferma aggiornamento lead',
+  registra_pagamento:         '💶 Conferma incasso',
+  crea_promemoria:            '🔔 Conferma promemoria',
+  start_tour:                 '📖 Mostrami la guida',
 };
 
 export function ChatBot() {
@@ -173,7 +176,8 @@ export function ChatBot() {
     setLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke('chat-assistant', {
-        body: { messages: history.map(m => ({ role: m.role, content: m.content })), userId: user?.id ?? null },
+        // L'utente lo ricava il server dal token di accesso (non si manda più nel body).
+        body: { messages: history.map(m => ({ role: m.role, content: m.content })) },
       });
       if (error) throw error;
       setMessages(prev => [...prev, {
@@ -187,7 +191,7 @@ export function ChatBot() {
     } finally {
       setLoading(false);
     }
-  }, [user?.id]);  
+  }, []);
 
   // ── Web Speech API (primario) ────────────────────────────────
   const startSpeechRecognition = useCallback(() => {
@@ -390,15 +394,18 @@ export function ChatBot() {
     setMessages(prev => prev.map((m, j) => j === i ? { ...m, actionLoading: true } : m));
     try {
       const { data, error } = await supabase.functions.invoke('agent-action', {
-        body: { action, userId: user.id },
+        body: { action },
       });
-      if (error) throw error;
+      if (error) {
+        // l'errore della funzione contiene il motivo leggibile (es. "Lead non trovato")
+        const ctx = (error as { context?: Response }).context;
+        const detail = ctx ? await ctx.json().then((b: { error?: string }) => b.error).catch(() => null) : null;
+        throw new Error(detail ?? error.message);
+      }
       setMessages(prev => prev.map((m, j) => j === i ? { ...m, actionDone: true, actionLoading: false } : m));
       toast.success(data?.message ?? 'Azione eseguita ✅');
-      if (action.type === 'create_appointment')
-        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.appointments(user.id) });
-      if (action.type === 'update_status')
-        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.measurements(user.id) });
+      // I dati sono cambiati lato server: si rileggono tutti.
+      queryClient.invalidateQueries();
     } catch (e) {
       setMessages(prev => prev.map((m, j) => j === i ? { ...m, actionLoading: false } : m));
       toast.error('Errore: ' + getErrorMessage(e));
@@ -486,7 +493,13 @@ export function ChatBot() {
                     {m.content}
                   </div>
                 </div>
-                {m.role === 'assistant' && m.action && !m.actionDone && (
+                {m.role === 'assistant' && m.action && !m.actionDone && !m.actionDismissed && m.action.summary && (
+                  <p className="mt-2 ml-8 max-w-[85%] rounded-lg border border-accent/30 bg-accent/5 px-2.5 py-1.5 text-xs text-foreground">
+                    {m.action.summary}
+                  </p>
+                )}
+                {m.role === 'assistant' && m.action && !m.actionDone && !m.actionDismissed && (
+                  <div className="flex items-center gap-2">
                   <button
                     onClick={() => !m.actionLoading && executeAction(m.action!, i)}
                     disabled={!!m.actionLoading}
@@ -498,8 +511,20 @@ export function ChatBot() {
                   >
                     {m.actionLoading
                       ? <><Loader2 className="h-3 w-3 animate-spin" /> Esecuzione…</>
-                      : <><Zap className="h-3 w-3" /> {ACTION_LABELS[m.action.type] ?? 'Esegui'}</>}
+                      : <><Zap className="h-3 w-3" /> {ACTION_LABELS[m.action.type] ?? 'Conferma'}</>}
                   </button>
+                  {m.action.type !== 'start_tour' && !m.actionLoading && (
+                    <button
+                      onClick={() => setMessages(prev => prev.map((x, j) => j === i ? { ...x, actionDismissed: true } : x))}
+                      className="mt-2 text-xs text-muted-foreground hover:text-foreground px-2 py-1.5"
+                    >
+                      Annulla
+                    </button>
+                  )}
+                  </div>
+                )}
+                {m.role === 'assistant' && m.actionDismissed && (
+                  <p className="mt-1.5 ml-8 text-xs text-muted-foreground">Annullato</p>
                 )}
                 {m.role === 'assistant' && m.actionDone && (
                   <p className="mt-1.5 ml-8 text-xs text-emerald-500 font-medium">✅ Eseguito</p>

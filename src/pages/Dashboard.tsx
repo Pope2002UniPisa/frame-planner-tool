@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAdminCheck } from '@/hooks/useAdminCheck';
-import { useAccountingAccess } from '@/hooks/useAccountingAccess';
 import {
   useMeasurements, useProfile, useNewsItems, usePortfolioImages, useAppointments,
   QUERY_KEYS,
@@ -33,8 +32,7 @@ import { NotificationBell } from '@/components/NotificationBell';
 import { createNotification } from '@/lib/notifications';
 import { generateOrderInvoices } from '@/lib/generateOrderInvoices';
 import { recordStatusChange } from '@/lib/statusHistory';
-import { AppSidebar } from '@/components/AppSidebar';
-import { useTheme } from '@/hooks/useTheme';
+import { useShell } from '@/components/AppShell';
 import { AppointmentMap } from '@/components/AppointmentMap';
 // Recharts è pesante (~360 KB): caricato in lazy solo quando il grafico è visibile.
 const WeeklyActivityChart = lazy(() => import('@/components/WeeklyActivityChart'));
@@ -59,9 +57,8 @@ function buildGoogleMapsUrl(appointments: Array<{ location: string | null; time:
 }
 
 export default function Dashboard() {
-  const { user, loading, signOut } = useAuth();
+  const { user, loading } = useAuth();
   const { isAdmin } = useAdminCheck();
-  const { enabled: accountingEnabled } = useAccountingAccess();
   const navigate = useNavigate();
 
   // ── Dati remoti via React Query (no useState manuale) ──────────────────────
@@ -100,7 +97,6 @@ export default function Dashboard() {
   };
   const [appointmentForm, setAppointmentForm] = useState({ type: 'consegna', title: '', time: '', location: '', description: '' });
   // Dark mode è il tema permanente del brand — sempre attivo
-  const { isDark, toggle: toggleDarkMode } = useTheme();
   const [todayMapOpen, setTodayMapOpen] = useState(false);
   const [mapMounted, setMapMounted] = useState(false);
   const [policyModal, setPolicyModal] = useState<'privacy' | 'cookie' | null>(null);
@@ -113,7 +109,7 @@ export default function Dashboard() {
   const [hoveredApptId, setHoveredApptId] = useState<string | null>(null);
   const [apptSearch, setApptSearch] = useState('');
   const [giroDate, setGiroDate] = useState<Date>(() => new Date());
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const shell = useShell(); // menu laterale gestito dalla cornice persistente
 
   useEffect(() => {
     const tick = () => setClock(new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
@@ -486,32 +482,14 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
-      <AppSidebar
-        profile={profile}
-        userEmail={user?.email || ''}
-        isAdmin={isAdmin}
-        accountingEnabled={accountingEnabled}
-        darkMode={isDark}
-        onToggleDarkMode={toggleDarkMode}
-        onSignOut={signOut}
-        onNavigate={navigate}
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-      />
-
-      {/* Backdrop mobile */}
-      {sidebarOpen && (
-        <div className="fixed inset-0 bg-black/50 z-40 lg:hidden" onClick={() => setSidebarOpen(false)} />
-      )}
-
+    <div className="flex h-full overflow-hidden bg-background">
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Topbar */}
         <header className="shrink-0 px-4 sm:px-6 py-4 flex items-center justify-between gap-3 bg-background"
                 style={{ borderBottom: '1px solid hsl(var(--border))' }}>
           <div className="flex items-center gap-3 min-w-0">
             <button
-              onClick={() => setSidebarOpen(true)}
+              onClick={() => shell?.openSidebar()}
               className="lg:hidden p-1.5 -ml-1 rounded-lg hover:bg-muted transition-colors shrink-0"
               aria-label="Apri menu"
             >

@@ -68,6 +68,14 @@
         var vid = document.getElementById('splash-video');
         if (!splash || !vid) return;
 
+        // L'intro si vede SOLO al primo avvio su questo dispositivo: dalle volte
+        // successive l'app si apre subito (prima erano 6 s di attesa a ogni apertura).
+        var SEEN = 'mm-intro-seen';
+        var seen = false;
+        try { seen = localStorage.getItem(SEEN) === '1'; } catch (e) {}
+        if (seen) { splash.parentNode.removeChild(splash); return; }
+        try { localStorage.setItem(SEEN, '1'); } catch (e) {}
+
         // Versione dedicata: verticale sul telefono, orizzontale su iPad/desktop.
         var isPhone = window.matchMedia('(max-width: 640px)').matches;
         vid.setAttribute('poster', isPhone ? '/intro-mobile-poster.jpg' : '/intro-poster.jpg');
@@ -78,25 +86,13 @@
         function hide() {
           clearTimeout(timer);
           splash.classList.add('hide');
-          if (vid) vid.pause();
+          vid.pause();
+          setTimeout(function () { if (splash.parentNode) splash.parentNode.removeChild(splash); }, 600);
         }
-        function show() {
-          splash.classList.remove('hide');
-          if (vid) { try { vid.currentTime = 0; } catch (e) {} var p = vid.play && vid.play(); if (p && p.catch) p.catch(function () {}); }
-          clearTimeout(timer); timer = setTimeout(hide, 6500);
-        }
-
         vid.addEventListener('ended', hide);
         splash.addEventListener('click', hide); // tocca per saltare
-        show(); // all'apertura
-
-        // Ricompare ad ogni ritorno in primo piano dopo una pausa (>90s): così
-        // parte anche riaprendo l'app installata, che resta viva in background.
-        var hiddenAt = 0;
-        document.addEventListener('visibilitychange', function () {
-          if (document.hidden) { hiddenAt = Date.now(); }
-          else if (hiddenAt && Date.now() - hiddenAt > 90000) { show(); }
-        });
+        var p = vid.play && vid.play(); if (p && p.catch) p.catch(function () {});
+        timer = setTimeout(hide, 6500);
       })();
     </script>
     <div id="root"></div>

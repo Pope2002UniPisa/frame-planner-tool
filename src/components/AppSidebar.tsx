@@ -114,6 +114,12 @@ export function AppSidebar({ profile, userEmail, isAdmin, accountingEnabled = fa
 
       {/* Bottom actions */}
       <div className="p-4 border-t border-sidebar-border">
+        <button
+          onClick={() => { onNavigate('/privacy'); onClose(); }}
+          className="mb-2 w-full text-left text-[11px] text-sidebar-foreground/50 hover:text-sidebar-foreground/80 transition-colors"
+        >
+          Privacy e cookie
+        </button>
         <div className="flex gap-1">
           {isAdmin && (
             <button

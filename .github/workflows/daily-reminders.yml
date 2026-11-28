@@ -34,3 +34,19 @@ jobs:
           fi
 
           echo "✅ Promemoria inviati correttamente"
+
+  silvia-agenti:
+    name: Agenti programmati di Silvia (riepilogo, follow-up lead, incassi)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger silvia-agenti Edge Function
+        run: |
+          RESPONSE=$(curl -s -o /tmp/agenti.json -w "%{http_code}" \
+            -X POST \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            -H "Content-Type: application/json" \
+            "${{ secrets.SUPABASE_FUNCTIONS_URL }}/silvia-agenti")
+          echo "HTTP status: $RESPONSE"
+          head -c 2000 /tmp/agenti.json
+          [ "$RESPONSE" = "200" ] || exit 1

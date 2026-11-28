@@ -39,3 +39,7 @@ entrypoint = "./functions/agent-action/index.ts"
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/transcribe-audio/index.ts"
+
+[functions.silvia-agenti]
+enabled = true
+verify_jwt = false  # protetta da CRON_SECRET (chiamata dallo scheduler)

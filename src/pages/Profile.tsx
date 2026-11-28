@@ -4,6 +4,9 @@ import { useNavigate } from 'react-router-dom';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/integrations/supabase/client';
+import { useSupplierLogos } from '@/hooks/useSupplierLogos';
+import AgentSettingsCard from '@/components/AgentSettingsCard';
+import { Bot } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -68,6 +71,7 @@ const DEFAULT_ORG_ROLES = [
 ];
 
 export default function Profile() {
+  const supplierLogo = useSupplierLogos();
   const { user, loading } = useAuth();
   const navigate = useNavigate();
   const [clock, setClock] = useState('');
@@ -393,11 +397,12 @@ export default function Profile() {
         </Dialog>
 
         <Tabs defaultValue="profile" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-4">
+          <TabsList className="grid w-full grid-cols-5">
             <TabsTrigger value="profile" className="gap-1.5"><User className="h-3.5 w-3.5" /> Profilo</TabsTrigger>
             <TabsTrigger value="stats" className="gap-1.5"><BarChart3 className="h-3.5 w-3.5" /> Statistiche</TabsTrigger>
             <TabsTrigger value="suppliers" className="gap-1.5"><Building2 className="h-3.5 w-3.5" /> Fornitori</TabsTrigger>
             <TabsTrigger value="team" className="gap-1.5"><Users className="h-3.5 w-3.5" /> Organigramma</TabsTrigger>
+            <TabsTrigger value="agents" className="gap-1.5"><Bot className="h-3.5 w-3.5" /> Agenti</TabsTrigger>
           </TabsList>
 
           {/* TAB: Profile */}
@@ -780,13 +785,12 @@ export default function Profile() {
                     <div key={s.id} onClick={() => setSelectedSupplier(selectedSupplier === s.id ? null : s.id)}
                       className={`rounded-xl border-2 p-5 cursor-pointer transition-all hover:shadow-card-hover ${selectedSupplier === s.id ? 'border-accent bg-accent/5' : 'border-border'}`}>
                       <div className="flex items-center gap-3 mb-2">
-                        {/* */}
-                        {/* Devo modificare per avere il logo permanente dei fornitori */}
-                        {/* */}
                         <img
-                          src={supabase.storage.from('logos').getPublicUrl(`suppliers/${s.id}`).data.publicUrl}
+                          src={supplierLogo(s.id, s.defaultLogo)}
                           alt={s.name}
-                          className="h-10 w-10 rounded-lg object-contain border border-border"
+                          loading="lazy"
+                          decoding="async"
+                          className="h-10 w-10 rounded-lg object-contain border border-border bg-white"
                           onError={(e) => {
                             e.currentTarget.onerror = null;
                             e.currentTarget.src = s.defaultLogo || '';
@@ -865,6 +869,10 @@ export default function Profile() {
           </TabsContent>
 
           {/* TAB: Org chart */}
+          <TabsContent value="agents">
+            {user && <AgentSettingsCard userId={user.id} />}
+          </TabsContent>
+
           <TabsContent value="team" className="space-y-6">
             <Card>
               <CardHeader>

@@ -248,7 +248,7 @@ function MeteoWidget({ c, onLatLon }: { c: Cantiere; onLatLon: (lat: number, lon
       if (!addr) { setMsg('Aggiungi indirizzo o comune (e salva) per vedere il meteo.'); setLoading(false); return; }
       const g = await geocodeAddress(c.address || c.comune || '', c.comune);
       if (!g) { setMsg('Posizione non trovata dall\'indirizzo.'); setLoading(false); return; }
-      lat = g[0]; lon = g[1];
+      lat = g.lat; lon = g.lng;
       await supabase.from('cantieri').update({ lat, lon }).eq('id', c.id);
       onLatLon(lat, lon);
     }

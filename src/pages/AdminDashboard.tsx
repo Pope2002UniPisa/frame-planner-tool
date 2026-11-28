@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Navigate, useNavigate } from 'react-router-dom';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth';
@@ -78,6 +79,7 @@ const ALL_PRODUCTS_VALUE = '__all_products__';
 const ALL_BRANDS_VALUE = '__all_brands__';
 
 export default function AdminDashboard() {
+  const queryClient = useQueryClient();
   const { user, loading: authLoading } = useAuth();
   const { isAdmin, loading: adminLoading } = useAdminCheck();
   const navigate = useNavigate();
@@ -148,8 +150,9 @@ export default function AdminDashboard() {
       const { data: logoFiles } = await supabase.storage.from('logos').list('suppliers');
       const logos: Record<string, string> = {};
       (logoFiles || []).forEach(f => {
+        if (!f.id) return; // segnaposto cartella, non un logo
         const { data: { publicUrl } } = supabase.storage.from('logos').getPublicUrl(`suppliers/${f.name}`);
-        logos[f.name] = publicUrl;
+        logos[f.name] = `${publicUrl}?v=${encodeURIComponent(f.updated_at ?? '')}`;
       });
       setSupplierLogos(logos);
       setLoadingData(false);
@@ -438,7 +441,8 @@ export default function AdminDashboard() {
     const { error } = await supabase.storage.from('logos').upload(`suppliers/${supplierId}`, file, { upsert: true });
     if (error) { toast.error(error.message); setUploadingSupplierLogo(null); return; }
     const { data: { publicUrl } } = supabase.storage.from('logos').getPublicUrl(`suppliers/${supplierId}`);
-    setSupplierLogos(prev => ({ ...prev, [supplierId]: publicUrl }));
+    setSupplierLogos(prev => ({ ...prev, [supplierId]: `${publicUrl}?v=${Date.now()}` }));
+    queryClient.invalidateQueries({ queryKey: ['supplierLogos'] });
     setUploadingSupplierLogo(null);
     toast.success('Logo fornitore aggiornato!');
   };
@@ -1131,7 +1135,7 @@ export default function AdminDashboard() {
                   {SUPPLIERS.map(s => (
                     <div key={s.id} className="flex items-center gap-3 rounded-xl border border-border p-4">
                       <img
-                        src={supplierLogos[s.id] || supabase.storage.from('logos').getPublicUrl(`suppliers/${s.id}`).data.publicUrl}
+                        src={supplierLogos[s.id] || s.defaultLogo}
                         alt={s.name}
                         className="h-12 w-12 rounded-lg object-contain border border-border flex-shrink-0"
                         onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = s.defaultLogo; }}

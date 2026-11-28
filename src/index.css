@@ -1,4 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+/* Font ospitati dall'app (pacchetti @fontsource importati in main.tsx): nessuna
+   connessione a Google Fonts → niente IP a terzi (GDPR) e caricamento più rapido. */
 
 @tailwind base;
 @tailwind components;

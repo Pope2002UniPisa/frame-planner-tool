@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { getErrorMessage } from '@/lib/errors';
 import { Button } from '@/components/ui/button';
@@ -60,6 +60,9 @@ export default function Auth() {
             <TabsContent value="login"><LoginForm /></TabsContent>
             <TabsContent value="register"><RegisterForm /></TabsContent>
           </Tabs>
+          <p className="mt-6 text-center text-xs text-muted-foreground">
+            <Link to="/privacy" className="underline hover:text-foreground">Privacy e cookie</Link>
+          </p>
         </div>
       </div>
     </div>
@@ -185,6 +188,9 @@ function RegisterForm() {
             <div className="space-y-2">
               <Label htmlFor="reg-password">Password</Label>
               <Input id="reg-password" type="password" value={form.password} onChange={e => update('password', e.target.value)} required placeholder="Minimo 6 caratteri" minLength={6} autoFocus />
+              <p className="text-xs text-muted-foreground pt-1">
+                Registrandoti confermi di aver letto l'<Link to="/privacy" className="underline">informativa privacy</Link>.
+              </p>
             </div>
           )}
 

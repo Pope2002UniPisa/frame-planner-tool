@@ -37,7 +37,10 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,svg,png,jpg,jpeg,ico,woff,woff2,mp4}"],
+        globPatterns: ["**/*.{js,css,html,svg,png,jpg,jpeg,ico,woff,woff2}"],
+        // L'intro si vede una volta sola: inutile farla scaricare al service worker.
+        globIgnores: ["**/intro*", "**/*.woff", "**/*-latin-ext-*", "**/*-cyrillic*", "**/*-greek*", "**/*-vietnamese*"],
+        // font: in cache offline solo il set latino woff2 (gli altri si scaricano se servono)
         // SPA: naviga sempre all'app shell in offline (escluse API/edge functions).
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/rest\//, /^\/auth\//, /^\/functions\//, /^\/storage\//],

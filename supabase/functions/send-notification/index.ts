@@ -1,4 +1,10 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { requireUser } from '../_shared/auth.ts';
+
+// Escape HTML: i campi arrivano dal browser e finiscono nel corpo dell'email.
+const esc = (v: unknown) => typeof v === 'string'
+  ? v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+  : v;
 
 const BREVO_API_KEY = Deno.env.get('BREVO_API_KEY')!;
 const FROM_EMAIL = '2002lavoro@gmail.com';
@@ -257,7 +263,12 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
 
   try {
-    const body = await req.json();
+    // Solo un utente loggato può inviare email (prima bastava la chiave pubblica).
+    if (!(await requireUser(req))) {
+      return new Response(JSON.stringify({ error: 'Non autorizzato' }), { status: 401, headers: CORS });
+    }
+    const raw = await req.json() as Record<string, unknown>;
+    const body = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, k === 'toEmail' ? v : esc(v)]));
     const {
       toEmail, toName = '',
       emailType = 'status_update',
@@ -271,7 +282,7 @@ serve(async (req) => {
       amountPaid, daysOverdue,
     } = body;
 
-    if (!toEmail) {
+    if (!toEmail || typeof toEmail !== 'string' || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(toEmail)) {
       return new Response(JSON.stringify({ error: 'toEmail obbligatorio' }), { status: 400, headers: CORS });
     }
 

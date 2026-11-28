@@ -1,4 +1,12 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { requireUser } from '../_shared/auth.ts';
+
+// Escape HTML ricorsivo: i dati arrivano dal browser e finiscono nell'email.
+const escDeep = (v: unknown): unknown =>
+  typeof v === 'string' ? v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+  : Array.isArray(v) ? v.map(escDeep)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, escDeep(x)]))
+  : v;
 
 const BREVO_API_KEY = Deno.env.get('BREVO_API_KEY')!;
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -79,10 +87,14 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
 
   try {
+    // Utente dal token, non dal body.
+    const auth = await requireUser(req);
+    if (!auth) return new Response(JSON.stringify({ error: 'Non autorizzato' }), { status: 401, headers: CORS });
+    const userId = auth.user.id;
     const {
-      userId, measurementId, clientName, clientAddress, productType, surveyType,
+      measurementId, clientName, clientAddress, productType, surveyType,
       dimensions, estimatedPrice, measurement, doorModelName, status,
-    } = await req.json();
+    } = escDeep(await req.json()) as Record<string, any>;
 
     const statusLabel = STATUS_LABELS[status || 'submitted'] || 'Nuova richiesta preventivo';
     const productLabel = doorModelName || PRODUCT_LABELS[productType] || productType || 'Prodotto';

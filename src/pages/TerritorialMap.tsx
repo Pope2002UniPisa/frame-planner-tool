@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import 'leaflet.markercluster';
+import 'leaflet.markercluster/dist/MarkerCluster.css';
+import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/integrations/supabase/client';
 import AppLayout from '@/components/AppLayout';
@@ -8,11 +11,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { RefreshCw } from 'lucide-react';
+import { Move, RefreshCw } from 'lucide-react';
 import { formatEuro } from '@/lib/format';
-import { geocodeAddress, buildAddress } from '@/lib/geocode';
+import { geocodeAddress, buildAddress, type GeoPrecision } from '@/lib/geocode';
+import { parseItalianAddress } from '../../supabase/functions/_shared/italianAddress';
 
 type EntityType = 'cliente' | 'lead' | 'preventivo' | 'ordine';
+type Table = 'end_clients' | 'leads' | 'measurements';
 
 const TYPE_META: Record<EntityType, { label: string; color: string }> = {
   cliente:    { label: 'Clienti',    color: '#10b981' },
@@ -21,132 +26,215 @@ const TYPE_META: Record<EntityType, { label: string; color: string }> = {
   ordine:     { label: 'Ordini',     color: '#8b5cf6' },
 };
 
+const PRECISION_LABEL: Record<GeoPrecision, string> = {
+  civico: 'Posizione esatta (civico)',
+  via: 'Posizione sulla via (civico non trovato)',
+  comune: 'Posizione APPROSSIMATIVA: centro del comune',
+  manuale: 'Posizione corretta a mano',
+  nessuna: 'Indirizzo non trovato',
+};
+
 interface MapEntity {
-  id: string;
+  id: string;            // id della riga
+  table: Table;
   type: EntityType;
   title: string;
-  subtitle: string;
+  address: string;
   city: string | null;
   lat: number | null;
   lng: number | null;
-  value: number;         // transato/valore stimato per aggregazione
-  won?: boolean;         // per i lead
-  converted?: boolean;   // lead già convertito in cliente (non mostrare il marker)
+  precision: GeoPrecision | null;
+  value: number;
+  won?: boolean;
+  converted?: boolean;
 }
 
-const dot = (color: string) => L.divIcon({
-  html: `<div style="background:${color};width:16px;height:16px;border-radius:50%;border:2px solid white;box-shadow:0 1px 4px rgba(0,0,0,.4)"></div>`,
-  className: '', iconSize: [16, 16], iconAnchor: [8, 8],
-});
+const key = (e: Pick<MapEntity, 'table' | 'id'>) => `${e.table}:${e.id}`;
+
+const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+// Pin con area di tocco 40px (dito) e punto visibile 18px. I punti approssimativi
+// sono "vuoti" e tratteggiati, così si vede subito che non sono affidabili.
+function pinIcon(color: string, precision: GeoPrecision | null, draggable: boolean) {
+  const approx = precision === 'comune' || precision == null;
+  const dotStyle = approx
+    ? `background:${color}33;border:2px dashed ${color};`
+    : `background:${color};border:2px solid #fff;`;
+  return L.divIcon({
+    className: '',
+    iconSize: [40, 40],
+    iconAnchor: [20, 20],
+    popupAnchor: [0, -10],
+    html: `<div style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;${draggable ? 'cursor:grab;' : ''}">
+      <div style="${dotStyle}width:18px;height:18px;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.45);${draggable ? 'outline:3px solid rgba(247,113,20,.5);' : ''}"></div></div>`,
+  });
+}
 
 const isPreventivo = (s: string) => ['quoted', 'quote_accepted', 'quote_modifications'].includes(s);
 const isOrdine = (s: string) => ['ordered', 'in_production', 'delivering', 'completed'].includes(s);
+
+async function savePosition(e: Pick<MapEntity, 'table' | 'id'>, lat: number | null, lng: number | null, precision: GeoPrecision) {
+  const patch = { lat, lng, geo_precision: precision, geocoded_at: new Date().toISOString() };
+  // .from() con nome dinamico non è tipizzabile: smistiamo esplicitamente.
+  const q = e.table === 'end_clients' ? supabase.from('end_clients').update(patch)
+    : e.table === 'leads' ? supabase.from('leads').update(patch)
+    : supabase.from('measurements').update(patch);
+  const { error } = await q.eq('id', e.id);
+  if (error) throw error;
+}
 
 export default function TerritorialMap() {
   const { user } = useAuth();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const layerRef = useRef<L.LayerGroup | null>(null);
+  const clusterRef = useRef<L.MarkerClusterGroup | null>(null);
+  const fittedRef = useRef(false);
 
   const [entities, setEntities] = useState<MapEntity[]>([]);
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState<Record<EntityType, boolean>>({ cliente: true, lead: true, preventivo: true, ordine: true });
-  const [geocoding, setGeocoding] = useState(0);
-  const [recalc, setRecalc] = useState(0);
+  const [queue, setQueue] = useState<MapEntity[]>([]);
+  const [done, setDone] = useState(0);
+  const [editMode, setEditMode] = useState(false);
 
   // ── Carica clienti, lead, misurazioni ──
   useEffect(() => {
     if (!user) return;
-    const load = async () => {
+    (async () => {
       const [clients, leads, measurements] = await Promise.all([
-        supabase.from('end_clients').select('id,name,address,city,lat,lng').eq('dealer_id', user.id),
-        supabase.from('leads').select('id,name,address,city,lat,lng,status,estimated_value,converted_client_id').eq('dealer_id', user.id),
-        supabase.from('measurements').select('id,client_name,client_address,status,estimated_price,lat,lng').eq('user_id', user.id),
+        supabase.from('end_clients').select('id,name,address,city,lat,lng,geo_precision').eq('dealer_id', user.id),
+        supabase.from('leads').select('id,name,address,city,lat,lng,geo_precision,status,estimated_value,converted_client_id').eq('dealer_id', user.id),
+        supabase.from('measurements').select('id,client_name,client_address,status,estimated_price,lat,lng,geo_precision').eq('user_id', user.id),
       ]);
-
       const list: MapEntity[] = [];
       for (const c of clients.data ?? []) {
-        list.push({ id: `c-${c.id}`, type: 'cliente', title: c.name, subtitle: buildAddress(c), city: c.city, lat: c.lat, lng: c.lng, value: 0 });
+        list.push({ id: c.id, table: 'end_clients', type: 'cliente', title: c.name, address: buildAddress(c), city: c.city, lat: c.lat, lng: c.lng, precision: c.geo_precision as GeoPrecision | null, value: 0 });
       }
       for (const l of leads.data ?? []) {
-        list.push({ id: `l-${l.id}`, type: 'lead', title: l.name, subtitle: buildAddress(l), city: l.city, lat: l.lat, lng: l.lng, value: Number(l.estimated_value ?? 0), won: l.status === 'vinto', converted: !!l.converted_client_id });
+        list.push({ id: l.id, table: 'leads', type: 'lead', title: l.name, address: buildAddress(l), city: l.city, lat: l.lat, lng: l.lng, precision: l.geo_precision as GeoPrecision | null, value: Number(l.estimated_value ?? 0), won: l.status === 'vinto', converted: !!l.converted_client_id });
       }
       for (const m of measurements.data ?? []) {
         const status = m.status ?? '';
         if (!isPreventivo(status) && !isOrdine(status)) continue;
-        const type: EntityType = isOrdine(status) ? 'ordine' : 'preventivo';
-        const city = (m.client_address ?? '').split(',').pop()?.trim() || null;
-        list.push({ id: `m-${m.id}`, type, title: m.client_name || 'Misurazione', subtitle: m.client_address ?? '', city, lat: m.lat, lng: m.lng, value: Number(m.estimated_price ?? 0) });
+        const address = m.client_address ?? '';
+        list.push({ id: m.id, table: 'measurements', type: isOrdine(status) ? 'ordine' : 'preventivo', title: m.client_name || 'Misurazione', address, city: parseItalianAddress(address).town, lat: m.lat, lng: m.lng, precision: m.geo_precision as GeoPrecision | null, value: Number(m.estimated_price ?? 0) });
       }
       setEntities(list);
       setLoading(false);
-    };
-    load();
+      // In automatico SOLO gli indirizzi mai calcolati (prima si ritentavano
+      // a ogni apertura anche quelli già falliti → "Geocoding…" infinito).
+      setQueue(list.filter(e => e.address && e.lat == null && e.precision == null));
+    })();
   }, [user]);
 
-  // ── Geocoding (throttled, persistito). Normalmente solo i mancanti; con
-  //    "Ricalcola" (recalc>0) rifà TUTTI gli indirizzi anche se già geocodati. ──
+  // ── Coda di geocoding: uno alla volta (limite del servizio OSM), risultato salvato ──
   useEffect(() => {
-    if (loading || !user) return;
-    const target = recalc > 0
-      ? entities.filter(e => e.subtitle)
-      : entities.filter(e => (e.lat == null || e.lng == null) && e.subtitle);
-    if (target.length === 0) return;
+    if (queue.length === 0) return;
     let cancelled = false;
     (async () => {
-      for (const e of target) {
-        if (cancelled) break;
-        setGeocoding(g => g + 1);
-        const coords = await geocodeAddress(e.subtitle, e.city);
-        if (coords && !cancelled) {
-          const [lat, lng] = coords;
-          const [prefix, realId] = e.id.split(/-(.+)/);
-          const patch = { lat, lng, geocoded_at: new Date().toISOString() };
-          // .from() con nome tabella dinamico non è tipizzabile: smistiamo esplicitamente.
-          if (prefix === 'c') await supabase.from('end_clients').update(patch).eq('id', realId);
-          else if (prefix === 'l') await supabase.from('leads').update(patch).eq('id', realId);
-          else await supabase.from('measurements').update(patch).eq('id', realId);
-          setEntities(prev => prev.map(x => x.id === e.id ? { ...x, lat, lng } : x));
-        }
-        setGeocoding(g => Math.max(0, g - 1));
-        await new Promise(r => setTimeout(r, 1200)); // rispetta il rate limit Nominatim
+      for (const e of queue) {
+        if (cancelled) return;
+        const r = await geocodeAddress(e.address, e.city);
+        if (cancelled) return;
+        const precision: GeoPrecision = r?.precision ?? 'nessuna';
+        const lat = r?.lat ?? null, lng = r?.lng ?? null;
+        try { await savePosition(e, lat, lng, precision); } catch { /* resta in memoria, riprova al prossimo ricalcolo */ }
+        setEntities(prev => prev.map(x => key(x) === key(e) ? { ...x, lat, lng, precision } : x));
+        setDone(d => d + 1);
       }
+      if (!cancelled) { setQueue([]); setDone(0); }
     })();
     return () => { cancelled = true; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, recalc]);
+  }, [queue]);
+
+  const recalc = () => {
+    // Ricalcola solo ciò che non è affidabile; mai le correzioni manuali né i civici esatti.
+    const todo = entities.filter(e => e.address && e.precision !== 'manuale' && e.precision !== 'civico');
+    if (todo.length === 0) { toast.info('Tutte le posizioni sono già precise'); return; }
+    setDone(0);
+    setQueue(todo);
+  };
 
   // ── Init mappa (una volta) ──
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
-    const map = L.map(containerRef.current, { zoomControl: true }).setView([43.7, 10.5], 9);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const map = L.map(containerRef.current, {
+      zoomControl: true,
+      tapTolerance: 20,          // tocchi imprecisi col dito contano comunque come tap
+      bounceAtZoomLimits: false,
+      zoomSnap: 0.5,
+    }).setView([43.7, 10.6], 9);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
-      maxZoom: 18, crossOrigin: 'anonymous',
+      maxZoom: 19,
+      keepBuffer: 4,             // tiene caricate più tile attorno: meno "buchi" trascinando
+      crossOrigin: 'anonymous',
     }).addTo(map);
-    layerRef.current = L.layerGroup().addTo(map);
+    const cluster = L.markerClusterGroup({
+      showCoverageOnHover: false,
+      spiderfyOnMaxZoom: true,   // pin sovrapposti: al tocco si aprono a ventaglio
+      maxClusterRadius: 40,
+      chunkedLoading: true,
+    });
+    map.addLayer(cluster);
+    clusterRef.current = cluster;
     mapRef.current = map;
-    return () => { map.remove(); mapRef.current = null; };
+    // la mappa sta in una scheda che può cambiare dimensione (menu, rotazione)
+    const ro = new ResizeObserver(() => map.invalidateSize({ animate: false }));
+    ro.observe(containerRef.current);
+    return () => { ro.disconnect(); map.remove(); mapRef.current = null; clusterRef.current = null; };
   }, []);
 
-  // ── Aggiorna markers su cambi entità/filtri ──
-  useEffect(() => {
-    const layer = layerRef.current, map = mapRef.current;
-    if (!layer || !map) return;
-    layer.clearLayers();
-    const pts: [number, number][] = [];
-    for (const e of entities) {
-      if (!enabled[e.type] || e.lat == null || e.lng == null) continue;
-      // Un lead convertito è già mostrato come cliente: non disegnare il doppione lead.
-      if (e.type === 'lead' && e.converted) continue;
-      pts.push([e.lat, e.lng]);
-      L.marker([e.lat, e.lng], { icon: dot(TYPE_META[e.type].color) })
-        .addTo(layer)
-        .bindPopup(`<strong>${e.title}</strong><br><span style="color:#888">${TYPE_META[e.type].label}</span>${e.subtitle ? `<br>📍 ${e.subtitle}` : ''}${e.value > 0 ? `<br>${formatEuro(e.value)}` : ''}`);
+  const onDragEnd = useCallback(async (e: MapEntity, marker: L.Marker) => {
+    const { lat, lng } = marker.getLatLng();
+    try {
+      await savePosition(e, lat, lng, 'manuale');
+      setEntities(prev => prev.map(x => key(x) === key(e) ? { ...x, lat, lng, precision: 'manuale' } : x));
+      toast.success(`Posizione di "${e.title}" salvata`);
+    } catch (err) {
+      toast.error('Posizione non salvata: ' + (err as Error).message);
     }
-    if (pts.length > 0) map.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 13 });
-    setTimeout(() => map.invalidateSize({ animate: false }), 100);
-  }, [entities, enabled]);
+  }, []);
+
+  const visible = useMemo(
+    () => entities.filter(e => enabled[e.type] && e.lat != null && e.lng != null && !(e.type === 'lead' && e.converted)),
+    [entities, enabled],
+  );
+
+  // ── Disegna i pin ──
+  useEffect(() => {
+    const cluster = clusterRef.current, map = mapRef.current;
+    if (!cluster || !map) return;
+    cluster.clearLayers();
+    const markers = visible.map(e => {
+      const m = L.marker([e.lat!, e.lng!], { icon: pinIcon(TYPE_META[e.type].color, e.precision, editMode), draggable: editMode, keyboard: false });
+      const prec = e.precision ? PRECISION_LABEL[e.precision] : 'Precisione non verificata: usa "Ricalcola"';
+      const warn = e.precision === 'comune' || e.precision == null;
+      m.bindPopup(
+        `<div style="min-width:180px"><strong>${esc(e.title)}</strong><br>` +
+        `<span style="color:#888">${TYPE_META[e.type].label}</span>` +
+        (e.address ? `<br>📍 ${esc(e.address)}` : '') +
+        (e.value > 0 ? `<br>${formatEuro(e.value)}` : '') +
+        `<br><span style="font-size:11px;color:${warn ? '#d97706' : '#16a34a'}">${prec}</span>` +
+        (warn ? `<br><span style="font-size:11px;color:#888">Attiva "Sposta pin" e trascinalo nel punto giusto.</span>` : '') +
+        `</div>`,
+      );
+      if (editMode) m.on('dragend', () => onDragEnd(e, m));
+      return m;
+    });
+    cluster.addLayers(markers);
+    // Inquadra UNA volta (o quando cambiano i filtri), mai mentre arrivano le
+    // posizioni: prima la mappa saltava sotto il dito a ogni indirizzo trovato.
+    if (!fittedRef.current && markers.length > 0 && !loading) {
+      map.fitBounds(L.latLngBounds(visible.map(e => [e.lat!, e.lng!] as [number, number])), { padding: [40, 40], maxZoom: 13 });
+      fittedRef.current = true;
+    }
+  }, [visible, editMode, loading, onDragEnd]);
+
+  const toggleType = (t: EntityType, v: boolean) => {
+    fittedRef.current = false; // ricentra sui filtri scelti
+    setEnabled(prev => ({ ...prev, [t]: v }));
+  };
 
   // ── Conversione per zona (comune) ──
   const zones = useMemo(() => {
@@ -164,45 +252,65 @@ export default function TerritorialMap() {
       .sort((a, b) => b.transato - a.transato);
   }, [entities]);
 
+  const approxCount = entities.filter(e => e.lat != null && (e.precision === 'comune' || e.precision == null)).length;
+  const missingCount = entities.filter(e => e.address && e.lat == null && queue.every(q => key(q) !== key(e))).length;
+  const working = queue.length > 0;
+
   return (
     <AppLayout>
-      <div className="p-6 max-w-6xl mx-auto space-y-5">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
+      <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-5">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
           <div>
             <h1 className="text-xl font-bold font-heading text-foreground">Mappa territoriale</h1>
             <p className="text-sm text-muted-foreground">Clienti, lead e ordini geolocalizzati — conversione per zona.</p>
           </div>
-          <div className="flex items-center gap-4 flex-wrap" data-tour="map-controls">
+          <div className="flex items-center gap-x-4 gap-y-2 flex-wrap" data-tour="map-controls">
             {(Object.keys(TYPE_META) as EntityType[]).map(t => (
-              <label key={t} className="flex items-center gap-1.5 text-sm cursor-pointer">
-                <Checkbox checked={enabled[t]} onCheckedChange={v => setEnabled(prev => ({ ...prev, [t]: !!v }))} />
+              <label key={t} className="flex items-center gap-1.5 text-sm cursor-pointer py-1">
+                <Checkbox checked={enabled[t]} onCheckedChange={v => toggleType(t, !!v)} />
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: TYPE_META[t].color }} />
                 {TYPE_META[t].label}
               </label>
             ))}
-            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setRecalc(n => n + 1)} disabled={geocoding > 0}>
-              <RefreshCw className={`h-4 w-4 ${geocoding > 0 ? 'animate-spin' : ''}`} /> Ricalcola posizioni
+            <Button variant={editMode ? 'default' : 'outline'} size="sm" className="gap-1.5" onClick={() => setEditMode(m => !m)}>
+              <Move className="h-4 w-4" /> {editMode ? 'Fine spostamento' : 'Sposta pin'}
+            </Button>
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={recalc} disabled={working}>
+              <RefreshCw className={`h-4 w-4 ${working ? 'animate-spin' : ''}`} /> Ricalcola posizioni
             </Button>
           </div>
         </div>
 
+        {(approxCount > 0 || missingCount > 0) && !working && (
+          <p className="text-xs text-muted-foreground">
+            {approxCount > 0 && <>⚠️ {approxCount} {approxCount === 1 ? 'posizione è approssimativa' : 'posizioni sono approssimative'} (pin tratteggiati). </>}
+            {missingCount > 0 && <>{missingCount} {missingCount === 1 ? 'indirizzo non trovato' : 'indirizzi non trovati'}: verifica che via e comune siano scritti correttamente. </>}
+            Puoi correggerle con "Sposta pin".
+          </p>
+        )}
+
         <Card>
           <CardContent className="p-0">
             <div className="relative" data-tour="map-canvas">
-              <div ref={containerRef} style={{ height: 480 }} className="w-full rounded-lg overflow-hidden" />
-              {geocoding > 0 && (
-                <div className="absolute bottom-2 left-2 z-[500] rounded bg-background/80 px-2 py-1 text-xs text-muted-foreground backdrop-blur">
-                  Geocoding indirizzi…
+              <div ref={containerRef} className="w-full rounded-lg overflow-hidden h-[62vh] min-h-[360px] max-h-[640px]" />
+              {working && (
+                <div className="absolute bottom-2 left-2 z-[500] rounded bg-background/90 px-2.5 py-1 text-xs text-foreground backdrop-blur shadow">
+                  Calcolo posizioni… {done}/{queue.length}
                 </div>
               )}
-              {loading && <div className="absolute inset-0 flex items-center justify-center bg-background/50">Caricamento…</div>}
+              {editMode && (
+                <div className="absolute top-2 left-1/2 -translate-x-1/2 z-[500] rounded bg-accent px-3 py-1 text-xs font-medium text-accent-foreground shadow">
+                  Trascina un pin nel punto giusto: la posizione viene salvata
+                </div>
+              )}
+              {loading && <div className="absolute inset-0 z-[600] flex items-center justify-center bg-background/50">Caricamento…</div>}
             </div>
           </CardContent>
         </Card>
 
         <Card data-tour="map-zones">
           <CardHeader><CardTitle className="font-heading text-base">Conversione per zona</CardTitle></CardHeader>
-          <CardContent>
+          <CardContent className="overflow-x-auto">
             {zones.length === 0 ? (
               <p className="text-sm text-muted-foreground">Nessun dato per zona.</p>
             ) : (

@@ -14,6 +14,18 @@ export type Database = {
   }
   public: {
     Tables: {
+      agent_actions: {
+        Row: { created_at: string; id: string; input: Json; result: string | null; source: string; status: string; tool: string; user_id: string }
+        Insert: { created_at?: string; id?: string; input?: Json; result?: string | null; source: string; status: string; tool: string; user_id: string }
+        Update: { created_at?: string; id?: string; input?: Json; result?: string | null; source?: string; status?: string; tool?: string; user_id?: string }
+        Relationships: []
+      }
+      agent_settings: {
+        Row: { briefing_email: boolean; briefing_enabled: boolean; lead_followup_days: number; lead_followup_enabled: boolean; payment_reminder_days: number; payment_reminder_enabled: boolean; updated_at: string; user_id: string }
+        Insert: { briefing_email?: boolean; briefing_enabled?: boolean; lead_followup_days?: number; lead_followup_enabled?: boolean; payment_reminder_days?: number; payment_reminder_enabled?: boolean; updated_at?: string; user_id: string }
+        Update: { briefing_email?: boolean; briefing_enabled?: boolean; lead_followup_days?: number; lead_followup_enabled?: boolean; payment_reminder_days?: number; payment_reminder_enabled?: boolean; updated_at?: string; user_id?: string }
+        Relationships: []
+      }
       appointments: {
         Row: {
           color: string | null
@@ -948,6 +960,7 @@ export type Database = {
           dealer_id: string
           email: string | null
           geocoded_at: string | null
+          geo_precision: string | null
           id: string
           lat: number | null
           lng: number | null
@@ -964,6 +977,7 @@ export type Database = {
           dealer_id: string
           email?: string | null
           geocoded_at?: string | null
+          geo_precision?: string | null
           id?: string
           lat?: number | null
           lng?: number | null
@@ -980,6 +994,7 @@ export type Database = {
           dealer_id?: string
           email?: string | null
           geocoded_at?: string | null
+          geo_precision?: string | null
           id?: string
           lat?: number | null
           lng?: number | null
@@ -1274,6 +1289,7 @@ export type Database = {
           email: string | null
           estimated_value: number | null
           geocoded_at: string | null
+          geo_precision: string | null
           id: string
           lat: number | null
           lng: number | null
@@ -1295,6 +1311,7 @@ export type Database = {
           email?: string | null
           estimated_value?: number | null
           geocoded_at?: string | null
+          geo_precision?: string | null
           id?: string
           lat?: number | null
           lng?: number | null
@@ -1316,6 +1333,7 @@ export type Database = {
           email?: string | null
           estimated_value?: number | null
           geocoded_at?: string | null
+          geo_precision?: string | null
           id?: string
           lat?: number | null
           lng?: number | null
@@ -1364,6 +1382,7 @@ export type Database = {
           external_space_mm: number | null
           frame_type: string | null
           geocoded_at: string | null
+          geo_precision: string | null
           glass_type: string | null
           handle_type: string | null
           has_box: boolean | null
@@ -1427,6 +1446,7 @@ export type Database = {
           external_space_mm?: number | null
           frame_type?: string | null
           geocoded_at?: string | null
+          geo_precision?: string | null
           glass_type?: string | null
           handle_type?: string | null
           has_box?: boolean | null
@@ -1490,6 +1510,7 @@ export type Database = {
           external_space_mm?: number | null
           frame_type?: string | null
           geocoded_at?: string | null
+          geo_precision?: string | null
           glass_type?: string | null
           handle_type?: string | null
           has_box?: boolean | null

@@ -2,12 +2,14 @@ import { memo, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
+import markerIcon from 'leaflet/dist/images/marker-icon.png';
+import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
+import markerShadow from 'leaflet/dist/images/marker-shadow.png';
+import { geocodeAddress } from '@/lib/geocode';
+
+// Icone incluse nell'app (prima da unpkg.com: connessione a terzi non necessaria).
 delete (L.Icon.Default.prototype as { _getIconUrl?: unknown })._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-});
+L.Icon.Default.mergeOptions({ iconUrl: markerIcon, iconRetinaUrl: markerIcon2x, shadowUrl: markerShadow });
 
 interface ApptMarker {
   id: string;
@@ -19,37 +21,11 @@ interface ApptMarker {
   lng?: number | null;
 }
 
-async function nominatimSearch(q: string): Promise<[number, number] | null> {
-  const query = /italia|italy/i.test(q) ? q : `${q}, Italia`;
-  const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1&accept-language=it&countrycodes=it`;
-  const res = await fetch(url, { headers: { 'User-Agent': 'PratelliRappresentanze/1.0' } });
-  const data = await res.json();
-  return data?.[0] ? [parseFloat(data[0].lat), parseFloat(data[0].lon)] : null;
-}
-
+// Geocoding tramite la nostra edge function (server-side): il browser non
+// contatta più Nominatim direttamente e la precisione è la stessa della Mappa.
 async function nominatimGeocode(address: string): Promise<[number, number] | null> {
-  try {
-    // 1st attempt: full address
-    const r1 = await nominatimSearch(address);
-    if (r1) return r1;
-
-    // 2nd attempt: remove house number (e.g. "Via Roma 12, Pisa" → "Via Roma, Pisa")
-    await new Promise(r => setTimeout(r, 1000));
-    const withoutNum = address.replace(/\s+\d+[/\w]*(?=\s*,)/, '').replace(/\s+\d+[/\w]*$/, '');
-    if (withoutNum !== address) {
-      const r2 = await nominatimSearch(withoutNum);
-      if (r2) return r2;
-    }
-
-    // 3rd attempt: locality only (after last comma)
-    await new Promise(r => setTimeout(r, 1000));
-    const parts = address.split(',');
-    if (parts.length > 1) {
-      const r3 = await nominatimSearch(parts[parts.length - 1].trim());
-      if (r3) return r3;
-    }
-  } catch { /* geocoding best-effort: ignora errori di rete/parsing */ }
-  return null;
+  const g = await geocodeAddress(address);
+  return g ? [g.lat, g.lng] : null;
 }
 
 async function getOSRMRoute(points: [number, number][]): Promise<[number, number][] | null> {
