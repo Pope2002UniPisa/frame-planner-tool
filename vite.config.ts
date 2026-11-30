@@ -14,9 +14,11 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      // autoUpdate: dopo ogni deploy chi ha installato l'app riceve subito la
-      // nuova versione al reload — nessun rischio di restare su codice vecchio.
+      // autoUpdate (skipWaiting + clientsClaim) + registrazione in src/lib/pwaUpdate.ts:
+      // la nuova versione si applica appena pubblicata (controllo ogni 15 min e al
+      // ritorno sull'app) con ricarica automatica, ma NON mentre si compila un modulo.
       registerType: "autoUpdate",
+      injectRegister: false,
       includeAssets: ["favicon.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"],
       manifest: {
         name: "Measure Master — Pratelli Rappresentanze",
@@ -37,6 +39,9 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // nuova versione attiva subito su tutte le schede (la ricarica la gestisce pwaUpdate.ts)
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ["**/*.{js,css,html,svg,png,jpg,jpeg,ico,woff,woff2}"],
         // L'intro si vede una volta sola: inutile farla scaricare al service worker.
         globIgnores: ["**/intro*", "**/*.woff", "**/*-latin-ext-*", "**/*-cyrillic*", "**/*-greek*", "**/*-vietnamese*"],

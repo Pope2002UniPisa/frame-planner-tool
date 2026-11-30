@@ -10,5 +10,7 @@ import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/600.css";
 import "./index.css";
+import { setupPwaUpdates } from "./lib/pwaUpdate";
 
 createRoot(document.getElementById("root")!).render(<App />);
+setupPwaUpdates();
