@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * chat-assistant — Silvia v2: agente con strumenti veri (tool calling).
  *

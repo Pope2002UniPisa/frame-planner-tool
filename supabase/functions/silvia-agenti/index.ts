@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * silvia-agenti — agenti programmati (ogni mattina, da GitHub Actions come send-reminders).
  *
@@ -44,7 +45,7 @@ async function runForDealer(db: any, userId: string, settings: typeof DEFAULTS, 
   if (already?.length) return { skipped: true };
 
   // 2) Follow-up lead fermi
-  let followed: { name: string }[] = [];
+  const followed: { name: string }[] = [];
   if (settings.lead_followup_enabled) {
     const { data: stale } = await db.from('leads').select('id, name')
       .eq('dealer_id', userId).in('status', OPEN_LEAD).is('next_action_at', null)

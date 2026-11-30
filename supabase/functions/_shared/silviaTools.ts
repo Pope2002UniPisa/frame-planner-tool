@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * Strumenti di Silvia: UNICA fonte per definizioni, letture ed esecuzioni.
  *
