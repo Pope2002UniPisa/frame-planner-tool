@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Move, RefreshCw } from 'lucide-react';
 import { formatEuro } from '@/lib/format';
-import { geocodeAddress, buildAddress, type GeoPrecision } from '@/lib/geocode';
+import { geocodeBatch, buildAddress, type GeoPrecision } from '@/lib/geocode';
 import { parseItalianAddress } from '../../supabase/functions/_shared/italianAddress';
 
 type EntityType = 'cliente' | 'lead' | 'preventivo' | 'ordine';
@@ -54,11 +54,11 @@ const key = (e: Pick<MapEntity, 'table' | 'id'>) => `${e.table}:${e.id}`;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 // Pin con area di tocco 40px (dito) e punto visibile 18px. I punti approssimativi
-// sono "vuoti" e tratteggiati, così si vede subito che non sono affidabili.
+// restano PIENI (ben visibili) ma con bordo bianco tratteggiato e un "~" al centro.
 function pinIcon(color: string, precision: GeoPrecision | null, draggable: boolean) {
   const approx = precision === 'comune' || precision == null;
   const dotStyle = approx
-    ? `background:${color}33;border:2px dashed ${color};`
+    ? `background:${color};border:2px dashed #fff;opacity:.9;`
     : `background:${color};border:2px solid #fff;`;
   return L.divIcon({
     className: '',
@@ -66,7 +66,7 @@ function pinIcon(color: string, precision: GeoPrecision | null, draggable: boole
     iconAnchor: [20, 20],
     popupAnchor: [0, -10],
     html: `<div style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;${draggable ? 'cursor:grab;' : ''}">
-      <div style="${dotStyle}width:18px;height:18px;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.45);${draggable ? 'outline:3px solid rgba(247,113,20,.5);' : ''}"></div></div>`,
+      <div style="${dotStyle}width:18px;height:18px;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;color:#fff;font:700 11px/1 system-ui;${draggable ? 'outline:3px solid rgba(247,113,20,.5);' : ''}">${approx ? '~' : ''}</div></div>`,
   });
 }
 
@@ -94,6 +94,7 @@ export default function TerritorialMap() {
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState<Record<EntityType, boolean>>({ cliente: true, lead: true, preventivo: true, ordine: true });
   const [queue, setQueue] = useState<MapEntity[]>([]);
+  const [fresh, setFresh] = useState(false);
   const [done, setDone] = useState(0);
   const [editMode, setEditMode] = useState(false);
 
@@ -127,31 +128,38 @@ export default function TerritorialMap() {
     })();
   }, [user]);
 
-  // ── Coda di geocoding: uno alla volta (limite del servizio OSM), risultato salvato ──
+  // ── Coda di geocoding: blocchi da 10 indirizzi per chiamata (il server usa cache
+  //    condivisa + ricerche in parallelo), risultati salvati e mostrati blocco per blocco ──
   useEffect(() => {
     if (queue.length === 0) return;
     let cancelled = false;
+    const CHUNK = 10;
     (async () => {
-      for (const e of queue) {
+      for (let i = 0; i < queue.length; i += CHUNK) {
         if (cancelled) return;
-        const r = await geocodeAddress(e.address, e.city);
+        const chunk = queue.slice(i, i + CHUNK);
+        const res = await geocodeBatch(chunk.map(e => ({ address: e.address, city: e.city })), { fresh });
         if (cancelled) return;
-        const precision: GeoPrecision = r?.precision ?? 'nessuna';
-        const lat = r?.lat ?? null, lng = r?.lng ?? null;
-        try { await savePosition(e, lat, lng, precision); } catch { /* resta in memoria, riprova al prossimo ricalcolo */ }
-        setEntities(prev => prev.map(x => key(x) === key(e) ? { ...x, lat, lng, precision } : x));
-        setDone(d => d + 1);
+        const updates = chunk.map((e, k) => ({ e, r: res[k] })).filter(u => u.r); // null = errore di rete: riprova la prossima volta
+        await Promise.all(updates.map(({ e, r }) => savePosition(e, r!.lat, r!.lng, r!.precision).catch(() => undefined)));
+        const byKey = new Map(updates.map(({ e, r }) => [key(e), r!]));
+        setEntities(prev => prev.map(x => {
+          const r = byKey.get(key(x));
+          return r ? { ...x, lat: r.lat, lng: r.lng, precision: r.precision } : x;
+        }));
+        setDone(d => d + chunk.length);
       }
-      if (!cancelled) { setQueue([]); setDone(0); }
+      if (!cancelled) { setQueue([]); setDone(0); setFresh(false); }
     })();
     return () => { cancelled = true; };
-  }, [queue]);
+  }, [queue, fresh]);
 
   const recalc = () => {
     // Ricalcola solo ciò che non è affidabile; mai le correzioni manuali né i civici esatti.
     const todo = entities.filter(e => e.address && e.precision !== 'manuale' && e.precision !== 'civico');
     if (todo.length === 0) { toast.info('Tutte le posizioni sono già precise'); return; }
     setDone(0);
+    setFresh(true);
     setQueue(todo);
   };
 
@@ -283,7 +291,7 @@ export default function TerritorialMap() {
 
         {(approxCount > 0 || missingCount > 0) && !working && (
           <p className="text-xs text-muted-foreground">
-            {approxCount > 0 && <>⚠️ {approxCount} {approxCount === 1 ? 'posizione è approssimativa' : 'posizioni sono approssimative'} (pin tratteggiati). </>}
+            {approxCount > 0 && <>⚠️ {approxCount} {approxCount === 1 ? 'posizione è approssimativa' : 'posizioni sono approssimative'} (pin con "~"). </>}
             {missingCount > 0 && <>{missingCount} {missingCount === 1 ? 'indirizzo non trovato' : 'indirizzi non trovati'}: verifica che via e comune siano scritti correttamente. </>}
             Puoi correggerle con "Sposta pin".
           </p>
@@ -303,7 +311,11 @@ export default function TerritorialMap() {
                   Trascina un pin nel punto giusto: la posizione viene salvata
                 </div>
               )}
-              {loading && <div className="absolute inset-0 z-[600] flex items-center justify-center bg-background/50">Caricamento…</div>}
+              {loading && (
+                <div className="absolute top-2 left-1/2 -translate-x-1/2 z-[500] rounded-full bg-background/90 px-3 py-1 text-xs text-muted-foreground shadow backdrop-blur">
+                  Caricamento dati…
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>
