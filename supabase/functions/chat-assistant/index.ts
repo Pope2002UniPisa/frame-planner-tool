@@ -8,7 +8,7 @@
  *   esecuzione in agent-action (registrata in agent_actions).
  * - Fornitore modello: Claude se è impostato ANTHROPIC_API_KEY (modello in
  *   SILVIA_CLAUDE_MODEL, default claude-opus-5-5), altrimenti Groq
- *   (SILVIA_GROQ_MODEL, default llama-3.3-70b-versatile).
+ *   (SILVIA_GROQ_MODEL, altrimenti il primo disponibile di GROQ_PREFERRED).
  *
  * Risposta: { reply: string, action: { type, data, summary } | null }
  */
@@ -25,7 +25,23 @@ const corsHeaders = {
 const ANTHROPIC_API_KEY = Deno.env.get('ANTHROPIC_API_KEY');
 const CLAUDE_MODEL = Deno.env.get('SILVIA_CLAUDE_MODEL') ?? 'claude-opus-5-5';
 const GROQ_API_KEY = Deno.env.get('GROQ_API_KEY');
-const GROQ_MODEL = Deno.env.get('SILVIA_GROQ_MODEL') ?? 'llama-3.3-70b-versatile';
+// Groq ritira spesso i modelli (llama-3.3-70b-versatile è sparito): se SILVIA_GROQ_MODEL non è
+// impostato si sceglie, all'avvio, il primo modello disponibile dell'elenco (tutti con tool calling).
+const GROQ_PREFERRED = ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct-0905', 'moonshotai/kimi-k2-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct', 'qwen/qwen3-32b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile'];
+let groqModel: string | null = Deno.env.get('SILVIA_GROQ_MODEL') ?? null;
+async function resolveGroqModel(force = false): Promise<string> {
+  if (groqModel && !force) return groqModel;
+  try {
+    const r = await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: `Bearer ${GROQ_API_KEY}` } });
+    const ids = new Set(((await r.json())?.data ?? []).filter((m: any) => m.active !== false).map((m: any) => m.id as string));
+    groqModel = GROQ_PREFERRED.find(m => ids.has(m))
+      ?? [...ids].find(id => !/whisper|guard|tts|playai|orpheus|compound|prompt|allam/i.test(id))
+      ?? GROQ_PREFERRED[0];
+  } catch {
+    groqModel = GROQ_PREFERRED[0];
+  }
+  return groqModel;
+}
 const MAX_STEPS = 6;
 
 const SYSTEM_PROMPT = `Sei Silvia, l'assistente AI del portale Measure Master di Pratelli Rappresentanze (serramenti, infissi, porte, finestre).
@@ -125,14 +141,23 @@ async function runGroq(ctx: { db: any; userId: string }, history: ChatMsg[]): Pr
   // deno-lint-ignore no-explicit-any
   const messages: any[] = [{ role: 'system', content: `${SYSTEM_PROMPT}\n\n${calendarContext()}` }, ...history];
   let text = '';
+  let model = await resolveGroqModel();
+  let retriedModel = false;
   for (let step = 0; step < MAX_STEPS; step++) {
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${GROQ_API_KEY}` },
-      body: JSON.stringify({ model: GROQ_MODEL, messages, tools, tool_choice: 'auto', temperature: 0.2, max_tokens: 1024 }),
+      body: JSON.stringify({ model, messages, tools, tool_choice: 'auto', temperature: 0.2, max_tokens: 1024 }),
     });
     const data = await res.json();
     if (!res.ok) {
+      // Modello ritirato/non disponibile → riscegli dall'elenco e riprova una volta.
+      if (!retriedModel && (res.status === 404 || data?.error?.code === 'model_not_found' || /model.*(does not exist|decommissioned)/i.test(data?.error?.message ?? ''))) {
+        retriedModel = true;
+        model = await resolveGroqModel(true);
+        step--;
+        continue;
+      }
       if (res.status === 429) return { reply: 'Troppe richieste in questo momento, riprova tra qualche secondo.', action: null };
       throw new Error(data?.error?.message ?? `Groq HTTP ${res.status}`);
     }
