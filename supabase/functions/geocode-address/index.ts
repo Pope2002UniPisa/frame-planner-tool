@@ -29,7 +29,7 @@ const GOOGLE_KEY = Deno.env.get('GOOGLE_GEOCODING_KEY');
 const ITALY_BBOX = '6.6,35.4,18.6,47.1';
 const MAX_ITEMS = 25;
 const PHOTON_CONCURRENCY = 4;
-const NOMINATIM_BUDGET_MS = 12_000;
+const NOMINATIM_BUDGET_MS = 6_000;
 const GOOD_TTL_DAYS = 365;
 const POOR_TTL_DAYS = 14;
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -176,7 +176,10 @@ async function geocodeMany(items: { address: string; city?: string }[], fresh: b
   const results: (Result | null)[] = parsed.map((_, i) => {
     const c = cache.get(keys[i]);
     if (!c) return null;
-    if (fresh && RANK[c.precision as Precision] < 2) return null; // "Ricalcola": riprova i poco precisi
+    // "Ricalcola": riprova i poco precisi, ma non quelli già ritentati nelle ultime 24 ore
+    // (un indirizzo inesistente non diventa trovabile in pochi minuti: inutile riaspettare).
+    const recent = Date.now() - new Date(c.updated_at).getTime() < 86_400_000;
+    if (fresh && RANK[c.precision as Precision] < 2 && !recent) return null;
     return { lat: c.lat, lng: c.lng, precision: c.precision as Precision, provider: 'cache' };
   });
   const todo = parsed.map((a, i) => ({ a, i })).filter(x => !results[x.i]);
