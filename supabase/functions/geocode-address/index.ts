@@ -50,14 +50,26 @@ const townKey = (a: ParsedAddress) => `||${norm(a.postcode)}|${norm(a.town)}`;
 interface PhotonFeature { geometry: { coordinates: [number, number] }; properties: Record<string, string> }
 const PLACE_TYPES = new Set(['city', 'town', 'village', 'locality', 'district', 'hamlet']);
 
+// Se Photon non risponde (es. blocca gli IP dei server cloud) lo si spegne per questa
+// istanza e si passa subito a Nominatim, senza aspettare un timeout per ogni indirizzo.
+let photonDown = false;
 async function photon(q: string, extra: Record<string, string> = {}): Promise<PhotonFeature[]> {
+  if (photonDown) return [];
   const qs = new URLSearchParams({ q, lang: 'default', limit: '6', bbox: ITALY_BBOX, ...extra }); // 'it' non è supportata: 'default' = nomi locali
   try {
-    const res = await fetch(`https://photon.komoot.io/api/?${qs}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(6000) });
-    if (!res.ok) return [];
+    const res = await fetch(`https://photon.komoot.io/api/?${qs}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(5000) });
+    if (!res.ok) {
+      console.error(`[geocode] photon HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      if (res.status === 403 || res.status === 429 || res.status >= 500) photonDown = true;
+      return [];
+    }
     const d = await res.json();
     return (d.features ?? []).filter((f: PhotonFeature) => !f.properties.countrycode || f.properties.countrycode === 'IT');
-  } catch { return []; }
+  } catch (e) {
+    console.error(`[geocode] photon errore: ${(e as Error).message}`);
+    photonDown = true;
+    return [];
+  }
 }
 
 function photonTowns(p: Record<string, string>): string[] {
@@ -88,9 +100,14 @@ async function townCenter(a: ParsedAddress): Promise<Result | null> {
   const hits = await photon(a.town, { osm_tag: 'place' });
   const hit = hits.find(f => PLACE_TYPES.has(f.properties.type) && sameTown(f.properties.name, a.town))
     ?? hits.find(f => photonTowns(f.properties).some(t => sameTown(t, a.town)));
-  if (!hit) return null;
-  const [lng, lat] = hit.geometry.coordinates;
-  return { lat, lng, precision: 'comune', provider: 'photon' };
+  if (hit) {
+    const [lng, lat] = hit.geometry.coordinates;
+    return { lat, lng, precision: 'comune', provider: 'photon' };
+  }
+  // riserva: Nominatim (ricerca strutturata per comune)
+  const nom = await nominatim({ city: a.town, ...(a.postcode ? { postalcode: a.postcode } : {}) });
+  const n = nom.find(h => TOWN_KEYS.some(k => sameTown(h.address?.[k], a.town))) ?? null;
+  return n ? { lat: +n.lat, lng: +n.lon, precision: 'comune', provider: 'osm' } : null;
 }
 
 // ── Nominatim (riserva, 1 richiesta/s) ───────────────────────────────────────
@@ -98,16 +115,24 @@ interface NomHit { lat: string; lon: string; addresstype?: string; address?: Rec
 const HOUSE_TYPES = new Set(['house', 'building', 'residential', 'place', 'amenity', 'shop', 'office', 'craft']);
 const TOWN_KEYS = ['city', 'town', 'village', 'municipality', 'hamlet', 'suburb'];
 let lastNominatim = 0;
+let nominatimChain: Promise<unknown> = Promise.resolve();
 
-async function nominatim(params: Record<string, string>): Promise<NomHit[]> {
+// Serializzate (anche se chiamate in parallelo) per rispettare 1 richiesta/s.
+function nominatim(params: Record<string, string>): Promise<NomHit[]> {
+  const run = nominatimChain.then(() => nominatimNow(params));
+  nominatimChain = run.catch(() => undefined);
+  return run;
+}
+async function nominatimNow(params: Record<string, string>): Promise<NomHit[]> {
   const wait = 1100 - (Date.now() - lastNominatim);
   if (wait > 0) await sleep(wait);
   lastNominatim = Date.now();
   const qs = new URLSearchParams({ format: 'jsonv2', limit: '5', addressdetails: '1', 'accept-language': 'it', countrycodes: 'it', ...params });
   try {
     const res = await fetch(`https://nominatim.openstreetmap.org/search?${qs}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(6000) });
-    return res.ok ? await res.json() : [];
-  } catch { return []; }
+    if (!res.ok) { console.error(`[geocode] nominatim HTTP ${res.status}`); return []; }
+    return await res.json();
+  } catch (e) { console.error(`[geocode] nominatim errore: ${(e as Error).message}`); return []; }
 }
 
 async function viaNominatim(a: ParsedAddress): Promise<Result | null> {
@@ -207,7 +232,12 @@ async function geocodeMany(items: { address: string; city?: string }[], fresh: b
   });
 
   for (const { i } of todo) fresh_rows.push({ key: keys[i], r: results[i]! });
-  await writeCache(fresh_rows).catch(() => undefined);
+  if (todo.length) {
+    const count = (p: Precision) => todo.filter(x => results[x.i]?.precision === p).length;
+    console.log(`[geocode] ${todo.length} da cercare (+${items.length - todo.length} da cache): civico ${count('civico')}, via ${count('via')}, comune ${count('comune')}, nessuna ${count('nessuna')}; photon ${photonDown ? 'NON disponibile' : 'ok'}`);
+  }
+  // Un "nessuna" con Photon giù può essere un errore temporaneo: non memorizzarlo.
+  await writeCache(photonDown ? fresh_rows.filter(x => x.r.precision !== 'nessuna') : fresh_rows).catch(() => undefined);
   return results.map(r => r ?? NONE);
 }
 

@@ -140,7 +140,10 @@ export default function TerritorialMap() {
         const chunk = queue.slice(i, i + CHUNK);
         const res = await geocodeBatch(chunk.map(e => ({ address: e.address, city: e.city })), { fresh });
         if (cancelled) return;
-        const updates = chunk.map((e, k) => ({ e, r: res[k] })).filter(u => u.r); // null = errore di rete: riprova la prossima volta
+        // null = errore di rete (riprova la prossima volta); "nessuna" non cancella MAI una
+        // posizione già presente (es. il centro del comune trovato in precedenza).
+        const updates = chunk.map((e, k) => ({ e, r: res[k] }))
+          .filter(u => u.r && !(u.r.precision === 'nessuna' && u.e.lat != null));
         await Promise.all(updates.map(({ e, r }) => savePosition(e, r!.lat, r!.lng, r!.precision).catch(() => undefined)));
         const byKey = new Map(updates.map(({ e, r }) => [key(e), r!]));
         setEntities(prev => prev.map(x => {
